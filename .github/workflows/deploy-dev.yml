@@ -1,0 +1,96 @@
+name: Deploy BE to dev
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy after pushing the image (disable for first infra bootstrap)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jobdam-be-dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_REGION: ap-southeast-2
+      ECR_REGISTRY: ${{ secrets.ECR_REGISTRY }}
+      EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test and build
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm test:e2e
+          pnpm build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build, verify and push image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$ECR_REGISTRY/jobdam-be:$GITHUB_SHA"
+          docker build -t "$image" .
+          docker run -d --name be-smoke "$image"
+          trap 'docker rm -f be-smoke >/dev/null' EXIT
+          ready=false
+          for attempt in {1..30}; do
+            if docker exec be-smoke node -e 'fetch("http://127.0.0.1:4000/api/health", {signal: AbortSignal.timeout(3000)}).then(async r => {const b = await r.json(); if (r.status !== 200 || b.status !== "ok" || b.service !== "jobdam-be") process.exit(1)}).catch(() => process.exit(1))'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            docker logs be-smoke
+            exit 1
+          fi
+          # Commit tags are immutable. A rerun reuses the already published image.
+          if ! aws ecr describe-images --repository-name jobdam-be --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            docker push "$image"
+          fi
+          echo "Published image: $image"
+      - name: Deploy image to EC2
+        if: inputs.deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$ECR_REGISTRY/jobdam-be:$GITHUB_SHA"
+          params=$(jq -nc --arg image "$image" '{commands: [("bash /opt/jobdam/scripts/deploy-be.sh " + ($image | @sh))], executionTimeout: ["480"]}')
+          command_id=$(aws ssm send-command --instance-ids "$EC2_INSTANCE_ID" --document-name AWS-RunShellScript --parameters "$params" --timeout-seconds 120 --query Command.CommandId --output text)
+          for attempt in {1..120}; do
+            if result=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$EC2_INSTANCE_ID" 2>&1); then
+              status=$(jq -r '.Status' <<< "$result")
+              case "$status" in
+                Pending|InProgress|Delayed|Cancelling) ;;
+                *)
+                  jq -r '.StandardOutputContent, .StandardErrorContent' <<< "$result"
+                  [[ "$status" == Success ]]
+                  exit $?
+                  ;;
+              esac
+            elif [[ "$result" != *InvocationDoesNotExist* ]]; then
+              echo "$result" >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for SSM command $command_id" >&2
+          exit 1
