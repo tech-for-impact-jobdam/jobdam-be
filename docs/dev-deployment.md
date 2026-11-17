@@ -24,7 +24,13 @@ MySQL 서버만 로컬에서 준비하려면 [로컬 MySQL 실행 안내](local-
 
 ## 배포
 
-GitHub Actions의 `Deploy BE to dev`를 main에서 수동 실행한다. 테스트·빌드와 이미지 HTTP 검사를 통과하면 ECR에 커밋 SHA 태그로 업로드한다. SSM이 EC2의 `/opt/jobdam/scripts/deploy-be.sh`를 실행해 BE 컨테이너만 교체한다.
+GitHub Actions의 `Deploy BE to dev`에서 `Run workflow`를 누르고 `Branch`에 배포할 브랜치(main 또는 feature)를 선택해 수동 실행한다. main에 병합하기 전에도 feature 브랜치를 공용 Dev에서 테스트할 수 있다. `deploy`는 `true`로 두고 실행한다.
+
+배포할 변경을 먼저 커밋하고 GitHub에 푸시한다. 브랜치 선택 배포를 지원하기 전에 만든 feature 브랜치는 최신 main의 변경을 가져와 푸시해야 한다. 선택한 브랜치에 남은 이전 workflow가 main 전용 조건을 가지고 있으면 배포 job이 건너뛰어진다.
+
+테스트·빌드와 이미지 HTTP 검사를 통과하면 선택한 커밋의 이미지를 ECR에 SHA 태그로 업로드한다. SSM이 EC2의 `/opt/jobdam/scripts/deploy-be.sh`를 실행해 BE 컨테이너만 교체한다. 실행 기록의 브랜치와 커밋, `Deploy image to EC2` 단계의 성공 여부를 확인한다.
+
+공용 Dev BE는 하나이므로 마지막 성공 배포가 팀 전체에 적용된다. 테스트 전에 팀원에게 사용할 브랜치를 알리고, main 버전으로 복귀하려면 같은 workflow에서 main을 선택해 다시 배포한다. feature별 서버나 DB가 새로 생기는 것은 아니며 MySQL 데이터와 recommendation 배포 버전은 유지한다. DB 마이그레이션은 아직 자동 실행하지 않는다.
 
 필요한 Repository secrets는 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ECR_REGISTRY`, `EC2_INSTANCE_ID`다. 키에는 해당 ECR 저장소 업로드와 대상 EC2의 SSM 명령 실행·결과 조회 권한이 필요하다.
 
