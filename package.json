@@ -8,6 +8,10 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
+    "db:up": "docker compose --env-file .env.mysql.local -f compose.local.yaml up -d --wait --wait-timeout 180 mysql",
+    "db:down": "docker compose --env-file .env.mysql.local -f compose.local.yaml down",
+    "db:status": "docker compose --env-file .env.mysql.local -f compose.local.yaml ps",
+    "db:logs": "docker compose --env-file .env.mysql.local -f compose.local.yaml logs --tail 100 -f mysql",
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",

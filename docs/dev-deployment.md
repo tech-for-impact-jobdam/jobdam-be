@@ -20,6 +20,8 @@ Invoke-RestMethod http://localhost:4000/api/health
 
 개발용 `pnpm start:dev`는 기존 설정대로 `.env` 파일을 읽는다. Observe는 `OBSERVE_APP_KEY`와 `OBSERVE_APP_SECRET`을 모두 설정했을 때 활성화된다. 더미 API는 MySQL이나 Observe 계정 없이 실행된다.
 
+MySQL 서버만 로컬에서 준비하려면 [로컬 MySQL 실행 안내](local-mysql.md)를 따른다. `compose.local.yaml`은 PC 전용이며 공용 Dev 배포에는 사용하지 않는다.
+
 ## 배포
 
 GitHub Actions의 `Deploy BE to dev`를 main에서 수동 실행한다. 테스트·빌드와 이미지 HTTP 검사를 통과하면 ECR에 커밋 SHA 태그로 업로드한다. SSM이 EC2의 `/opt/jobdam/scripts/deploy-be.sh`를 실행해 BE 컨테이너만 교체한다.

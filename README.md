@@ -27,6 +27,8 @@
 
 ## Project setup
 
+로컬 MySQL만 실행하려면 [로컬 DB 안내](docs/local-mysql.md)를 참고하세요. 스키마·ORM·앱 계정은 아직 포함하지 않으며 공용 Dev DB에는 영향을 주지 않습니다.
+
 ```bash
 $ pnpm install
 ```
