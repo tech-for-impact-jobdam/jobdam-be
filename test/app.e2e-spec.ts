@@ -31,6 +31,39 @@ describe('AppController (e2e)', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     await app.close();
+  });
+
+  it('/api/health/recommendation checks the upstream and returns a minimal result', async () => {
+    vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
+    vi.stubEnv('RECOMMENDATION_API_KEY', '');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ status: 'ok', service: 'jobdam-recommendation' }),
+        ),
+    );
+    await request(app.getHttpServer())
+      .get('/api/health/recommendation')
+      .expect(200)
+      .expect({ status: 'ok', service: 'jobdam-be', recommendation: 'ok' });
+  });
+
+  it('/api/health/recommendation returns 503 without leaking upstream details', async () => {
+    vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
+    vi.stubEnv('RECOMMENDATION_API_KEY', '');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('private details')),
+    );
+    const response = await request(app.getHttpServer())
+      .get('/api/health/recommendation')
+      .expect(503);
+    expect(response.text).not.toContain('private');
+    expect(response.body.message).toBe('Recommendation service unavailable');
   });
 });
