@@ -36,6 +36,15 @@ describe('AppController (e2e)', () => {
     await app.close();
   });
 
+  it('/api/health/db returns 503 without a configured database', async () => {
+    for (const key of ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'])
+      vi.stubEnv(key, '');
+    const response = await request(app.getHttpServer())
+      .get('/api/health/db')
+      .expect(503);
+    expect(response.body.message).toBe('Database unavailable');
+  });
+
   it('/api/health/recommendation checks the upstream and returns a minimal result', async () => {
     vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
     vi.stubEnv('RECOMMENDATION_API_KEY', '');
