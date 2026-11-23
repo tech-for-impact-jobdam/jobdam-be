@@ -5,8 +5,11 @@ import { defineConfig } from 'drizzle-kit';
 // or a shell can override values without editing the file.
 if (existsSync('.env')) process.loadEnvFile('.env');
 
-// Migrations run with the DDL-capable migration account. The app itself only
-// uses DB_USER/DB_PASSWORD (SELECT/INSERT/UPDATE/DELETE).
+// Used by db:generate, db:studio and the fallback db:migrate:kit. Migrations
+// normally run through src/db/migrate.ts (pnpm db:migrate), the same code the
+// Dev image runs. Both use the DDL-capable migration account; the app itself only
+// uses DB_USER/DB_PASSWORD (SELECT/INSERT/UPDATE/DELETE). This file does not read
+// DB_MIGRATION_PASSWORD_FILE.
 export default defineConfig({
   dialect: 'mysql',
   schema: './src/db/schema.ts',

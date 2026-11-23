@@ -63,6 +63,8 @@ jobs:
             docker logs be-smoke
             exit 1
           fi
+          # Dev runs `node dist/db/migrate.js` from this image before replacing backend.
+          docker exec be-smoke test -f dist/db/migrate.js -a -f drizzle/meta/_journal.json
           # Commit tags are immutable. A rerun reuses the already published image.
           if ! aws ecr describe-images --repository-name jobdam-be --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
             docker push "$image"
