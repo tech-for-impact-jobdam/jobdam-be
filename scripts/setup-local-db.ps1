@@ -36,14 +36,17 @@ function Add-EnvValues([string]$path, [string]$header, [Collections.Specialized.
     }
     $text = ''
     if (Test-Path -LiteralPath $path) { $text = [IO.File]::ReadAllText($path, $utf8) }
+    # Keep the file's own line ending style (CRLF or LF) for anything we add.
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } elseif ($text.Contains("`n")) { "`n" } else { [Environment]::NewLine }
     foreach ($key in $replaceEmpty) {
-        # Fill keys copied from an example file with an empty value.
-        $text = [regex]::Replace($text, "(?m)^(\s*$key\s*=)\s*$", { param($m) $m.Groups[1].Value + $pairs[$key] })
+        # Fill keys copied from an example file with an empty value. Only spaces
+        # and tabs are matched, so the line's own ending and following lines stay.
+        $text = [regex]::Replace($text, "(?m)^([ \t]*$key[ \t]*=)[ \t]*(?=\r?$)", { param($m) $m.Groups[1].Value + $pairs[$key] })
     }
     if ($lines.Count -gt 0) {
-        if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $text += [Environment]::NewLine }
-        if ($header) { $text += $header + [Environment]::NewLine }
-        $text += ($lines -join [Environment]::NewLine) + [Environment]::NewLine
+        if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $text += $nl }
+        if ($header) { $text += $header + $nl }
+        $text += ($lines -join $nl) + $nl
     }
     if ($lines.Count -gt 0 -or $replaceEmpty.Count -gt 0) {
         [IO.File]::WriteAllText($path, $text, $utf8)
