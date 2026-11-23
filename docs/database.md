@@ -45,7 +45,9 @@ jobdam-be의 DB 도구·계정·마이그레이션 규칙을 정리한다. 로�
 | `DB_MIGRATION_USER` / `DB_MIGRATION_PASSWORD` | drizzle-kit만 | `jobdam_migrator` / `.env.mysql.local` | 미정 |
 
 - 앱(`src/db/database.config.ts`)은 `DB_MIGRATION_*`를 읽지 않는다.
-- `DB_HOST`, `DB_NAME`, `DB_USER` 중 하나라도 없으면 앱은 그대로 뜨고 `GET /api/health/db`만 503을 반환한다. 부팅 중에는 DB에 쿼리하지 않는다.
+- `DB_HOST`, `DB_NAME`, `DB_USER` 중 하나라도 없으면 앱은 그대로 뜨고 `GET /api/health/db`만 503을 반환한다. 이때 모든 쿼리는 접속을 시도하지 않고 `Database is not configured` 오류로 실패한다(드라이버 기본값인 `localhost:3306`으로 붙지 않는다). 부팅 중에는 DB에 쿼리하지 않는다.
+- DB 변수는 부팅 때 한 번 읽는다. 값을 바꾸면 앱을 다시 시작한다.
+- 종료 신호(SIGTERM·SIGINT, 예: `docker stop`)를 받으면 pool을 닫고 정상 종료한다(`app.enableShutdownHooks()`).
 - `drizzle.config.ts`는 `.env`가 있으면 읽는다. 이미 설정된 환경변수가 우선한다.
 - 앱은 DATETIME을 UTC로 읽고 쓴다(`timezone: 'Z'`). MySQL 컨테이너의 시계(UTC)로 채워지는 `CURRENT_TIMESTAMP`와 맞추기 위해서다.
 

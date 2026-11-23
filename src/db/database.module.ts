@@ -6,10 +6,11 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/mysql2';
-import { createPool, type Pool } from 'mysql2/promise';
+import type { Pool } from 'mysql2/promise';
 import { readDatabaseConfig } from './database.config.js';
 import { DatabaseController } from './database.controller.js';
 import { DatabaseHealth } from './database.health.js';
+import { createDatabasePool } from './database.pool.js';
 import { DRIZZLE, MYSQL_POOL, type Database } from './database.tokens.js';
 import * as schema from './schema.js';
 
@@ -23,9 +24,10 @@ class PoolCloser implements OnApplicationShutdown {
 }
 
 /**
- * mysql2 pools connect lazily, so the app boots even when DB_* are missing or
- * MySQL is down. Nothing here queries at startup; `/api/health/db` reports state.
- * Without DB_* the pool has no target and any query fails at call time.
+ * The app boots even when DB_* are missing or MySQL is down: the pool connects
+ * lazily and nothing here queries at startup; `/api/health/db` reports state.
+ * DB_* are read once at boot. Without them every query rejects with
+ * DATABASE_NOT_CONFIGURED (see database.pool.ts).
  */
 @Global()
 @Module({
@@ -33,7 +35,7 @@ class PoolCloser implements OnApplicationShutdown {
   providers: [
     {
       provide: MYSQL_POOL,
-      useFactory: (): Pool => createPool(readDatabaseConfig() ?? {}),
+      useFactory: (): Pool => createDatabasePool(readDatabaseConfig()),
     },
     {
       provide: DRIZZLE,

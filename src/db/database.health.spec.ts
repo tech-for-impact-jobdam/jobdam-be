@@ -1,6 +1,12 @@
+import { drizzle } from 'drizzle-orm/mysql2';
 import type { Pool } from 'mysql2/promise';
 import { readDatabaseConfig } from './database.config.js';
 import { DatabaseHealth } from './database.health.js';
+import {
+  createDatabasePool,
+  DATABASE_NOT_CONFIGURED,
+} from './database.pool.js';
+import * as schema from './schema.js';
 
 describe('DatabaseHealth', () => {
   const configure = () => {
@@ -39,18 +45,47 @@ describe('DatabaseHealth', () => {
     expect(JSON.stringify(error)).not.toContain('ECONNREFUSED');
   });
 
+  it('returns 503 for an unconfigured pool', async () => {
+    await expect(
+      new DatabaseHealth(createDatabasePool(null)).check(),
+    ).rejects.toMatchObject({ status: 503, message: 'Database unavailable' });
+  });
+});
+
+describe('createDatabasePool', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it.each(['DB_HOST', 'DB_NAME', 'DB_USER'])(
-    'returns 503 without querying when %s is missing',
+    'rejects every query with a clear error when %s is missing',
     async (key) => {
-      configure();
+      vi.stubEnv('DB_HOST', '127.0.0.1');
+      vi.stubEnv('DB_NAME', 'jobdam');
+      vi.stubEnv('DB_USER', 'jobdam_app');
       vi.stubEnv(key, '');
-      const query = vi.fn();
-      await expect(
-        new DatabaseHealth(poolWith(query)).check(),
-      ).rejects.toMatchObject({ status: 503 });
-      expect(query).not.toHaveBeenCalled();
+      const pool = createDatabasePool(readDatabaseConfig());
+      await expect(pool.query('SELECT 1')).rejects.toThrow(
+        DATABASE_NOT_CONFIGURED,
+      );
+      await expect(pool.execute('SELECT 1')).rejects.toThrow(
+        DATABASE_NOT_CONFIGURED,
+      );
+      await expect(pool.getConnection()).rejects.toThrow(
+        DATABASE_NOT_CONFIGURED,
+      );
+      await expect(pool.end()).resolves.toBeUndefined();
     },
   );
+
+  it('fails Drizzle queries instead of reaching a default MySQL', async () => {
+    const db = drizzle(createDatabasePool(null), {
+      schema,
+      mode: 'default',
+    });
+    // Drizzle wraps driver errors in DrizzleQueryError and keeps them as cause.
+    await expect(db.select().from(schema.region)).rejects.toMatchObject({
+      cause: { message: DATABASE_NOT_CONFIGURED },
+    });
+  });
 });
 
 describe('readDatabaseConfig', () => {
