@@ -30,12 +30,12 @@ GitHub Actions의 `Deploy BE to dev`에서 `Run workflow`를 누르고 `Branch`�
 
 테스트·빌드와 이미지 HTTP 검사를 통과하면 선택한 커밋의 이미지를 ECR에 SHA 태그로 업로드한다. SSM이 EC2의 `/opt/jobdam/scripts/deploy-be.sh`를 실행해 BE 컨테이너만 교체한다. 실행 기록의 브랜치와 커밋, `Deploy image to EC2` 단계의 성공 여부를 확인한다.
 
-공용 Dev BE는 하나이므로 마지막 성공 배포가 팀 전체에 적용된다. 테스트 전에 팀원에게 사용할 브랜치를 알리고, main 버전으로 복귀하려면 같은 workflow에서 main을 선택해 다시 배포한다. feature별 서버나 DB가 새로 생기는 것은 아니며 MySQL 데이터와 recommendation 배포 버전은 유지한다. DB 마이그레이션은 아직 자동 실행하지 않는다.
+공용 Dev BE는 하나이므로 마지막 성공 배포가 팀 전체에 적용된다. 테스트 전에 팀원에게 사용할 브랜치를 알리고, main 버전으로 복귀하려면 같은 workflow에서 main을 선택해 다시 배포한다. feature별 서버나 DB가 새로 생기는 것은 아니며 MySQL 데이터와 recommendation 배포 버전은 유지한다. DB 마이그레이션은 이 BE 이미지의 `node dist/db/migrate.js`로 실행한다. Dev 배포에 넣는 작업은 infra 레포에서 진행하며, 순서와 주의 사항은 [DB 결정 기록의 Dev 적용 절](database.md#7-dev-적용-시-할-일)에 정리했다.
 
 필요한 Repository secrets는 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `ECR_REGISTRY`, `EC2_INSTANCE_ID`다. 키에는 해당 ECR 저장소 업로드와 대상 EC2의 SSM 명령 실행·결과 조회 권한이 필요하다.
 
 `deploy=false`는 이미지 업로드만 수행한다. 최초 infra 구성 전에 사용한다. 이후에는 기본값 `true`로 실행한다. ECR 커밋 태그는 덮어쓰지 않으며 재실행 시 이미 있는 태그를 사용한다.
 
-Dev의 BE에는 공개 포트를 연결하지 않는다. Next.js 서버가 `http://backend:4000/api/health`로 요청한다. MySQL의 내부 주소는 `db:3306`이지만 아직 BE에서 SQL을 실행하는 기능은 없다.
+Dev의 BE에는 공개 포트를 연결하지 않는다. Next.js 서버가 `http://backend:4000/api/health`로 요청한다. MySQL의 내부 주소는 `db:3306`이다. 앱 DB 계정이 주입되기 전에는 `/api/health/db`가 503을 반환하며, 이것은 정상이다.
 
 자세한 네트워크·DB 보관·배포 절차는 [infra 연결 문서](https://github.com/tech-for-impact-jobdam/jobdam-infra/blob/main/docs/dev-runtime.md)를 따른다.

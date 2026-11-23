@@ -2,7 +2,7 @@
 
 BE 저장소의 `compose.local.yaml`은 개발자 PC에 MySQL 서버 하나만 실행한다. 공용 Dev와 같은 MySQL `8.0.46`, InnoDB, utf8mb4, `utf8mb4_unicode_ci`를 사용한다.
 
-Compose는 MySQL 서버만 띄운다. 앱 DB(`jobdam`)·계정은 `scripts/setup-local-db.ps1`이, 테이블과 기준 데이터는 Drizzle 마이그레이션(`pnpm db:migrate`)이 만든다. NestJS는 Compose에 포함되지 않으며 PC에서 따로 실행한다. 도구 선택·계정 권한·마이그레이션 규칙은 [DB 결정 기록](database.md)을 따른다.
+Compose는 MySQL 서버만 띄운다. 앱 DB(`jobdam`)·계정은 `scripts/setup-local-db.ps1`이, 테이블과 기준 데이터는 Drizzle 마이그레이션(`pnpm db:migrate`: 빌드 후 `dist/db/migrate.js` 실행, Dev 이미지와 같은 코드)이 만든다. NestJS는 Compose에 포함되지 않으며 PC에서 따로 실행한다. 도구 선택·계정 권한·마이그레이션 규칙은 [DB 결정 기록](database.md)을 따른다.
 
 ## 전체 실행 순서
 
@@ -92,7 +92,7 @@ pnpm db:up
 
 두 환경은 데이터와 비밀번호를 공유하지 않는다. 로컬 Compose를 수정하거나 실행해도 Dev 설정에 자동 반영되지 않는다. 이 파일은 로컬 개발용이므로 Dev EC2에서 실행하지 않는다.
 
-`/api/health`는 Dev 배포 검사용이라 DB 연결 여부를 검사하지 않는다. DB 연결은 `/api/health/db`로 확인한다. Dev에 앱 DB·계정과 마이그레이션을 반영하는 작업은 아직 하지 않았다.
+`/api/health`는 Dev 배포 검사용이라 DB 연결 여부를 검사하지 않는다. DB 연결은 `/api/health/db`로 확인한다. Dev에 앱 DB·계정과 마이그레이션을 반영하는 절차는 [DB 결정 기록](database.md#7-dev-적용-시-할-일)에 정리했다.
 
 ## 처음부터 다시 만들기 (로컬)
 
@@ -101,5 +101,6 @@ pnpm db:up
 ```powershell
 docker compose --env-file .env.mysql.local -f compose.local.yaml exec mysql mysql -u root -p -e "DROP DATABASE jobdam"
 ./scripts/setup-local-db.ps1
-pnpm db:migrate
+pnpm db:migrate                   # Migrations applied: 2
+pnpm db:migrate                   # 다시 실행하면 Migrations applied: 0
 ```
