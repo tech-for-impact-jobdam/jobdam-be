@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { RecommendationClient } from './recommendation/recommendation.client.js';
 import { RecommendationController } from './recommendation/recommendation.controller.js';
@@ -27,6 +28,7 @@ export const ObserveInstrument = observeEnabled ? instrument : undefined;
         ]
       : []),
     DatabaseModule,
+    AuthModule,
   ],
   controllers: [AppController, RecommendationController],
   providers: [AppService, RecommendationClient],

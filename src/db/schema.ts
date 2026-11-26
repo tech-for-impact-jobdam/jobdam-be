@@ -38,7 +38,6 @@ import {
   JOB_TIME_SLOTS,
   MATCHING_RUN_STATUSES,
   MEMBER_ROLES,
-  PHONE_AUTH_TYPES,
   PROFILE_ITEM_COMPARE_RULES,
   PROFILE_ITEM_RESPONSE_TYPES,
   PROGRAM_TYPES,
@@ -137,9 +136,15 @@ export const phoneVerification = mysqlTable(
     /** 인증을 요청한 역할: SENIOR | ORG_STAFF | BUSINESS */
     role: varchar('role', { length: 20 }).$type<MemberRole>().notNull(),
     /** LOGIN(로그인) | SIGNUP(회원가입) */
-    authType: varchar('auth_type', { length: 10 })
-      .$type<PhoneAuthType>()
-      .notNull(),
+    authType: varchar('auth_type', { length: 10 }).$type<PhoneAuthType>(),
+    // Historical challenges were never issued by this flow and stay inactive.
+    deliveryStatus: varchar('delivery_status', { length: 12 })
+      .$type<'PENDING' | 'ACTIVE' | 'INACTIVE' | 'FAILED'>()
+      .notNull()
+      .default('INACTIVE'),
+    signupTokenHash: varchar('signup_token_hash', { length: 64 }),
+    signupExpiresAt: datetime('signup_token_expires_at'),
+    signupUsedAt: datetime('signup_token_used_at'),
     /** 6자리 인증번호의 해시 */
     codeHash: varchar('code_hash', { length: 100 }).notNull(),
     /** 만료 시각 (발송 후 3분) */
@@ -157,14 +162,71 @@ export const phoneVerification = mysqlTable(
     index('idx_phone_verification_phone').on(t.phone, t.createdAt),
     index('idx_phone_verification_ip').on(t.requestIp, t.createdAt),
     check('ck_phone_verification_role', inList('role', MEMBER_ROLES)),
+    unique('uk_verification_signup_token').on(t.signupTokenHash),
     check(
-      'ck_phone_verification_auth_type',
-      inList('auth_type', PHONE_AUTH_TYPES),
+      'ck_verification_role_intent',
+      sql`(role = 'SENIOR' AND auth_type IS NULL) OR (role IN ('ORG_STAFF','BUSINESS') AND auth_type IS NOT NULL AND auth_type IN ('LOGIN','SIGNUP'))`,
     ),
   ],
 );
 
 // ---------------------------------------------------------------------
+// Authentication state shared by all BE instances.
+export const otpRequestLock = mysqlTable(
+  'otp_request_lock',
+  {
+    scope: varchar('scope', { length: 64 }).primaryKey(),
+    touchedAt: datetime('touched_at').notNull(),
+  },
+  (t) => [index('idx_otp_lock_touched').on(t.touchedAt)],
+);
+
+export const sessions = mysqlTable(
+  'sessions',
+  {
+    tokenHash: varchar('token_hash', { length: 64 }).primaryKey(),
+    memberId: ref('member_id')
+      .notNull()
+      .references(() => member.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('idx_sessions_member').on(t.memberId)],
+);
+
+export const signupReceipt = mysqlTable(
+  'signup_receipt',
+  {
+    verificationId: ref('verification_id')
+      .primaryKey()
+      .references(() => phoneVerification.id, { onDelete: 'cascade' }),
+    requestKeyHash: varchar('request_key_hash', { length: 64 }).notNull(),
+    bodyHash: varchar('body_hash', { length: 64 }).notNull(),
+    sessionHash: varchar('session_hash', { length: 64 })
+      .notNull()
+      .references(() => sessions.tokenHash, { onDelete: 'cascade' }),
+    sealedSession: varchar('sealed_session', { length: 128 }).notNull(),
+    expiresAt: datetime('expires_at').notNull(),
+  },
+  (t) => [index('idx_signup_receipt_expiry').on(t.expiresAt)],
+);
+
+export const consentEvent = mysqlTable(
+  'consent_event',
+  {
+    id: id(),
+    memberId: ref('member_id')
+      .notNull()
+      .references(() => member.id, { onDelete: 'cascade' }),
+    purpose: varchar('purpose', { length: 24 })
+      .$type<'TERMS' | 'PRIVACY' | 'MARKETING' | 'PUBLIC_PROFILE'>()
+      .notNull(),
+    granted: boolean('granted').notNull(),
+    version: varchar('version', { length: 32 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('idx_consent_event_member').on(t.memberId, t.createdAt, t.id)],
+);
+
 // 2. 기준 코드
 // ---------------------------------------------------------------------
 
