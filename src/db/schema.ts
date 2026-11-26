@@ -28,7 +28,6 @@ import {
 import {
   APPLICATION_STATUSES,
   ASSIGNMENT_STATUSES,
-  BUSINESS_APPROVAL_STATUSES,
   BUSINESS_INQUIRY_STATUSES,
   ELIGIBILITY_STATUSES,
   EXPERIENCE_TYPES,
@@ -39,6 +38,7 @@ import {
   JOB_TIME_SLOTS,
   MATCHING_RUN_STATUSES,
   MEMBER_ROLES,
+  PHONE_AUTH_TYPES,
   PROFILE_ITEM_COMPARE_RULES,
   PROFILE_ITEM_RESPONSE_TYPES,
   PROGRAM_TYPES,
@@ -46,7 +46,6 @@ import {
   type AnswerSource,
   type ApplicationStatus,
   type AssignmentStatus,
-  type BusinessApprovalStatus,
   type BusinessInquiryStatus,
   type EducationLevel,
   type EligibilityStatus,
@@ -62,6 +61,7 @@ import {
   type MatchingRunStatus,
   type MemberRole,
   type PayType,
+  type PhoneAuthType,
   type ProfileItemCompareRule,
   type ProfileItemResponseType,
   type ProgramType,
@@ -134,6 +134,12 @@ export const phoneVerification = mysqlTable(
   {
     id: id(),
     phone: varchar('phone', { length: 20 }).notNull(),
+    /** 인증을 요청한 역할: SENIOR | ORG_STAFF | BUSINESS */
+    role: varchar('role', { length: 20 }).$type<MemberRole>().notNull(),
+    /** LOGIN(로그인) | SIGNUP(회원가입) */
+    authType: varchar('auth_type', { length: 10 })
+      .$type<PhoneAuthType>()
+      .notNull(),
     /** 6자리 인증번호의 해시 */
     codeHash: varchar('code_hash', { length: 100 }).notNull(),
     /** 만료 시각 (발송 후 3분) */
@@ -150,6 +156,11 @@ export const phoneVerification = mysqlTable(
   (t) => [
     index('idx_phone_verification_phone').on(t.phone, t.createdAt),
     index('idx_phone_verification_ip').on(t.requestIp, t.createdAt),
+    check('ck_phone_verification_role', inList('role', MEMBER_ROLES)),
+    check(
+      'ck_phone_verification_auth_type',
+      inList('auth_type', PHONE_AUTH_TYPES),
+    ),
   ],
 );
 
@@ -189,8 +200,6 @@ export const profileField = mysqlTable(
     matchNo: tinyint('match_no'),
     /** 프로필 완성도 계산 기준 */
     isRequired: boolean('is_required').notNull().default(false),
-    /** 최초 프로파일링에서 수집 */
-    isInitial: boolean('is_initial').notNull().default(false),
     sortOrder: int('sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -328,27 +337,17 @@ export const businessProfile = mysqlTable(
     businessNumber: varchar('business_number', { length: 20 }),
     /** 연락용 업무 이메일 (선택). 로그인에는 쓰지 않음 */
     email: varchar('email', { length: 100 }),
-    /** PENDING | APPROVED | REJECTED */
-    approvalStatus: varchar('approval_status', { length: 20 })
-      .$type<BusinessApprovalStatus>()
-      .notNull()
-      .default('PENDING'),
     approvedAt: datetime('approved_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique('uk_business_profile_member').on(t.memberId),
-    index('idx_business_profile_approval').on(t.approvalStatus, t.createdAt),
     foreignKey({
       name: 'fk_business_profile_member',
       columns: [t.memberId],
       foreignColumns: [member.id],
     }).onDelete('cascade'),
-    check(
-      'ck_business_profile_approval',
-      inList('approval_status', BUSINESS_APPROVAL_STATUSES),
-    ),
   ],
 );
 
@@ -423,6 +422,8 @@ export const seniorProfile = mysqlTable(
     }).$type<HouseholdType>(),
     /** 참여 사업유형: PUBLIC_SERVICE | COMPETENCY | COMMUNITY */
     programType: varchar('program_type', { length: 20 }).$type<ProgramType>(),
+    /** 선발 점수 (중개기관 입력). 입력 전 NULL */
+    seniorSelection: int('senior_selection'),
     hasPriorParticipation: boolean('has_prior_participation'),
     /** 이전 참여 사업명·기간 */
     priorParticipationNote: varchar('prior_participation_note', {
@@ -544,7 +545,10 @@ export const seniorProfileAnswer = mysqlTable(
     profileItemId: ref('profile_item_id').notNull(),
     /** YES_NO·MULTI_CHOICE: 0/1, SCALE_3: 0 아니다/1 보통이다/2 그렇다, SINGLE_CHOICE: 보기의 level */
     level: tinyint('level').notNull(),
-    /** 후속 입력: 기타 내용, 제약사항, 경험 설명 */
+    /**
+     * 후속 입력: 기타 내용, 경험 설명.
+     * COMMUTE_CONSTRAINT(통근 어려움)는 예/아니오만 받는다. 예(1)면 비대면 근무만 가능.
+     */
     textValue: varchar('text_value', { length: 1000 }),
     /** SELF | INTERVIEW | AI | ORG | IMPORT */
     source: varchar('source', { length: 20 })
@@ -924,16 +928,21 @@ export const jobAssignment = mysqlTable(
     jobId: ref('job_id').notNull(),
     /** 근거가 된 추천 */
     matchingResultId: ref('matching_result_id'),
-    /** PROPOSED(수락 대기) | ACCEPTED(배정 확정) | REJECTED(거절) | CANCELED(기관 취소) */
+    /**
+     * DRAFT(알고리즘 임시 배치안) | PENDING_APPROVAL(기관 검토 중)
+     * | PROPOSED(기관 승인 → 시니어 수락 대기) | ACCEPTED(시니어 수락)
+     * | REJECTED(시니어 거절) | CANCELED(진행 중 배정·제안 취소).
+     * PENDING_APPROVAL·PROPOSED·ACCEPTED는 일자리 정원을 차지한다
+     * (CAPACITY_HOLDING_ASSIGNMENT_STATUSES).
+     */
     status: varchar('status', { length: 20 })
       .$type<JobAssignmentStatus>()
       .notNull()
       .default('PROPOSED'),
     /** 제안한 실무자 (탈퇴 시 NULL) */
     proposedBy: ref('proposed_by'),
-    proposedAt: datetime('proposed_at')
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP`),
+    /** 시니어에게 제안한 시각. NULL 허용 */
+    proposedAt: datetime('proposed_at').default(sql`CURRENT_TIMESTAMP`),
     respondedAt: datetime('responded_at'),
     /** 시니어가 입력한 거절 사유 */
     rejectReason: varchar('reject_reason', { length: 255 }),

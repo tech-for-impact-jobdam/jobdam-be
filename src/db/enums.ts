@@ -23,13 +23,9 @@ export const PROFILE_ITEM_COMPARE_RULES = [
 export type ProfileItemCompareRule =
   (typeof PROFILE_ITEM_COMPARE_RULES)[number];
 
-export const BUSINESS_APPROVAL_STATUSES = [
-  'PENDING',
-  'APPROVED',
-  'REJECTED',
-] as const;
-export type BusinessApprovalStatus =
-  (typeof BUSINESS_APPROVAL_STATUSES)[number];
+/** phone_verification.auth_type: 인증번호를 로그인용으로 보냈는지, 가입용으로 보냈는지 */
+export const PHONE_AUTH_TYPES = ['LOGIN', 'SIGNUP'] as const;
+export type PhoneAuthType = (typeof PHONE_AUTH_TYPES)[number];
 
 export const ELIGIBILITY_STATUSES = [
   'UNCHECKED',
@@ -97,13 +93,35 @@ export const MATCHING_RUN_STATUSES = [
 ] as const;
 export type MatchingRunStatus = (typeof MATCHING_RUN_STATUSES)[number];
 
+/**
+ * job_assignment.status
+ * - DRAFT: 알고리즘이 임시 배치안 생성
+ * - PENDING_APPROVAL: 중개기관 검토 중
+ * - PROPOSED: 기관 승인 완료 → 시니어에게 제안 전달, 수락 대기
+ * - ACCEPTED: 시니어 수락 / REJECTED: 시니어 거절
+ * - CANCELED: 진행 중이던 배정이나 제안이 취소됨
+ */
 export const JOB_ASSIGNMENT_STATUSES = [
+  'DRAFT',
+  'PENDING_APPROVAL',
   'PROPOSED',
   'ACCEPTED',
   'REJECTED',
   'CANCELED',
 ] as const;
 export type JobAssignmentStatus = (typeof JOB_ASSIGNMENT_STATUSES)[number];
+
+/**
+ * 일자리 정원을 차지하는 "진행 중 배정" 상태.
+ * 남은 정원 = job.capacity - job.occupied_count
+ *           - COUNT(job_assignment WHERE job_id = ? AND status IN 아래 값)
+ * 수락 대기(PROPOSED)와 기관 검토 중(PENDING_APPROVAL) 배정도 정원을 차지한다.
+ */
+export const CAPACITY_HOLDING_ASSIGNMENT_STATUSES = [
+  'PENDING_APPROVAL',
+  'PROPOSED',
+  'ACCEPTED',
+] as const satisfies readonly JobAssignmentStatus[];
 
 export const BUSINESS_INQUIRY_STATUSES = [
   'RECEIVED',

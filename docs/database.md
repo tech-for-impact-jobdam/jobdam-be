@@ -90,10 +90,10 @@ pnpm db:migrate                  # 빌드 후 jobdam_migrator로 적용
 
 | 구분 | 위치 | 내용 |
 |---|---|---|
-| 기준 데이터 | 마이그레이션 (`drizzle/0001_reference_data.sql`) | 앱 동작에 필요한 고정 코드: 프로필 문항 23, 하위 항목 85, 보기 55, 근무지역 5 |
+| 기준 데이터 | 마이그레이션 (`drizzle/0001_reference_data.sql`, 이후 변경은 `0002`~) | 앱 동작에 필요한 고정 코드: 프로필 문항 23, 하위 항목 85, 보기 55, 근무지역 5 |
 | 개발·테스트 seed | 아직 없음 | 화면 확인용 샘플 계정·시니어·일자리 |
 
-기준 데이터를 바꾸거나 추가할 때도 새 마이그레이션으로 한다. seed를 만들 때는 마이그레이션과 분리하고, 반복 실행해도 안전하게(이미 있으면 건너뜀) 작성하며, 실제 개인정보를 쓰지 않는다.
+기준 데이터를 바꾸거나 추가할 때도 새 마이그레이션으로 한다. 예: `0002`에서 통근 어려움 문항(`COMMUTE_CONSTRAINT`)을 내용 입력 없는 예/아니오 문항으로 바꿨다(예 = 비대면 근무만 가능). seed를 만들 때는 마이그레이션과 분리하고, 반복 실행해도 안전하게(이미 있으면 건너뜀) 작성하며, 실제 개인정보를 쓰지 않는다.
 
 ## 6. 결정과 남은 것
 
@@ -152,3 +152,13 @@ infra 레포(`jobdam-infra`)에서 진행한다. 여기에는 BE 입장에서 �
 - `GET /api/health/db` → `{"status":"ok","service":"jobdam-be","db":"ok"}`
 - `jobdam` 테이블 23개(22 + `__drizzle_migrations`), 기준 데이터 23/85/55/5
 - 적용한 BE 커밋 SHA와 `__drizzle_migrations` 마지막 행을 배포 기록에 남긴다.
+
+## 8. 스키마 변경 이력
+
+| 마이그레이션 | 내용 |
+|---|---|
+| `0000_init` | 테이블 22개 (jobdam_schema.sql 기준) |
+| `0001_reference_data` | 프로필 문항·하위 항목·보기·근무지역 기준 데이터 |
+| `0002_assignment_status_and_profile_changes` | `job_assignment.status`를 6개(DRAFT, PENDING_APPROVAL, PROPOSED, ACCEPTED, REJECTED, CANCELED)로 확장, `proposed_at` NULL 허용 · `phone_verification`에 `role`(SENIOR/ORG_STAFF/BUSINESS), `auth_type`(LOGIN/SIGNUP) 추가 · `senior_profile.senior_selection`(선발 점수, INT, 기관 입력) 추가 · `business_profile.approval_status` 삭제 · `profile_field.is_initial` 삭제 · 통근 어려움 문항을 예/아니오로 변경 |
+
+일자리 남은 정원은 `capacity - occupied_count - 진행 중 배정 수`로 계산한다. 진행 중 배정은 `job_assignment.status`가 `PENDING_APPROVAL`, `PROPOSED`, `ACCEPTED`인 행이다(`src/db/enums.ts`의 `CAPACITY_HOLDING_ASSIGNMENT_STATUSES`). 시니어당 진행 중 제안 1건 제한(`active_senior_id`)은 이전과 같이 `PROPOSED`, `ACCEPTED`만 대상이다.

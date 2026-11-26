@@ -15,6 +15,13 @@
       "when": 1795359224166,
       "tag": "0001_reference_data",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1795666224603,
+      "tag": "0002_assignment_status_and_profile_changes",
+      "breakpoints": true
     }
   ]
 }
