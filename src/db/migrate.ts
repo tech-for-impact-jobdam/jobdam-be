@@ -15,6 +15,7 @@ import { createConnection, type Connection } from 'mysql2/promise';
 import { shouldSeedTestAccounts } from '../auth/dev-test-phones.js';
 import { readMigrationConfig } from './database.config.js';
 import * as schema from './schema.js';
+import { seedDevInquiries } from './seed-dev-inquiries.js';
 import { seedDevAccounts } from './seed-dev-accounts.js';
 import { seedOrgSeniors } from './seed-org-seniors.js';
 
@@ -75,6 +76,7 @@ async function run(): Promise<number> {
     });
     if (shouldSeedTestAccounts()) {
       const created = await seedDevAccounts(db);
+      await seedDevInquiries(db);
       await seedOrgSeniors(db);
       console.log(`Dev login accounts created: ${created}`);
     }
