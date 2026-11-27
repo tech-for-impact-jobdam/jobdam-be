@@ -3,7 +3,7 @@ import { and, eq, notLike } from 'drizzle-orm';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
 import { member, sessions } from '../db/schema.js';
 import { unauthenticated } from './auth-error.js';
-import { canUseTestAccounts } from './dev-test-phones.js';
+import { isDeveloperRequest } from './dev-test-phones.js';
 import { digest, token } from './tokens.js';
 
 export type AuthTransaction = Parameters<
@@ -35,7 +35,7 @@ export class SessionService {
       .where(
         and(
           eq(sessions.tokenHash, digest(sessionId)),
-          canUseTestAccounts(apiKey)
+          isDeveloperRequest(apiKey)
             ? undefined
             : notLike(member.phone, '000%'),
         ),

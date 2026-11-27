@@ -94,7 +94,7 @@ pnpm start:dev
 
 Swagger UI의 **인증**에서 `POST /v1/auth/otp-challenges`를 실행한 뒤 응답의 `phoneVerificationId`를 `POST /v1/auth/otp-verifications`의 같은 필드에 복사하고 `code`에 문자열 `"020718"`을 입력하세요. 시니어 로그인은 `sessionId`만 반환하고, 기관·수요처 로그인은 `result: "SIGNED_IN"`도 반환합니다.
 
-로컬 BE는 번호 확인·가입 응답 본문에 토큰을 반환하면서 `Set-Cookie`도 보냅니다. 같은 `http://localhost:4000/docs` 탭에서 `signupToken`을 받으면 역할별 가입 API를, `sessionId`를 받으면 `GET /v1/auth/session`을 바로 실행하세요. 가입이 완료되면 브라우저가 가입 쿠키를 지우고 로그인 쿠키를 저장합니다. 세션 확인은 `204`, 로그아웃 후 다시 확인하면 `401`입니다. 공용 dev에서는 FE 서버가 응답 본문으로 쿠키를 설정합니다.
+로컬 Swagger 또는 [공용 dev Swagger](https://jobdam-api-dev.duckdns.org/docs)에서 번호 확인·가입에 성공하면 응답 본문과 브라우저 쿠키에 토큰이 함께 설정됩니다. 공용 dev에서는 먼저 **Authorize → devApiKey**에 개발자 키를 입력하세요. 같은 Swagger 탭에서 `signupToken`을 받으면 역할별 가입 API를, `sessionId`를 받으면 `GET /v1/auth/session`을 바로 실행하세요. 가입이 완료되면 브라우저가 가입 쿠키를 지우고 로그인 쿠키를 저장합니다. 세션 확인은 `204`, 로그아웃 후 다시 확인하면 `401`입니다. 개발자 키 없이 내부 BE를 호출하는 배포 FE 서버는 응답 본문으로 쿠키를 설정합니다.
 
 가입 요청은 `__Host-jobdam_signup` 쿠키에 번호 확인 응답의 `signupToken`을 담고 `Idempotency-Key` 헤더를 함께 보냅니다. 같은 가입 요청을 재시도할 때는 키와 본문을 그대로 사용하세요.
 

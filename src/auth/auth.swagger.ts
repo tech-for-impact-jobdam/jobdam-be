@@ -236,7 +236,7 @@ export function registrationDocs(role: MemberRole) {
     }),
     ApiCreatedResponse({
       description:
-        '가입 완료. 본문에 sessionId를 반환합니다. 로컬 BE는 가입 쿠키를 지우고 로그인 쿠키도 설정합니다.',
+        '가입 완료. 본문에 sessionId를 반환합니다. 로컬 또는 유효한 개발자 키로 호출한 공용 dev에서는 가입 쿠키를 지우고 로그인 쿠키도 설정합니다.',
       schema: sessionResponse,
     }),
     invalidJson,

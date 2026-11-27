@@ -40,6 +40,7 @@ import {
   registrationInput,
   verificationInput,
 } from './auth-input.js';
+import { isDeveloperRequest } from './dev-test-phones.js';
 import { OtpService } from './otp.service.js';
 import { RegistrationService } from './registration.service.js';
 import { SessionService } from './session.service.js';
@@ -53,11 +54,12 @@ const cookieOptions: CookieOptions = {
   path: '/',
 };
 
-function setLocalAuthCookie(
+function setDeveloperAuthCookie(
+  apiKey: string | undefined,
   res: Response,
   tokens: { signupToken: string } | { sessionId: string },
 ) {
-  if (process.env.JOBDAM_DEPLOY_ENV !== 'local') return;
+  if (!isDeveloperRequest(apiKey)) return;
   if ('signupToken' in tokens) {
     res.clearCookie(sessionCookie, cookieOptions);
     res.cookie(signupCookie, tokens.signupToken, {
@@ -120,7 +122,7 @@ export class AuthController {
   @ApiOperation({
     summary: '인증번호 확인 및 로그인·가입 분기',
     description:
-      '방금 받은 ID와 실제 6자리 코드를 입력하세요. 기존 시니어는 sessionId만, 기관·수요처는 SIGNED_IN과 sessionId를 받습니다. 미가입자는 LOGIN으로 시작했어도 가입에 쓸 signupToken(24시간)을 받습니다. 로컬 BE는 응답 본문의 토큰을 브라우저 쿠키로도 설정하므로 Swagger에서 이어서 가입 또는 세션 확인을 실행할 수 있습니다.',
+      '방금 받은 ID와 실제 6자리 코드를 입력하세요. 기존 시니어는 sessionId만, 기관·수요처는 SIGNED_IN과 sessionId를 받습니다. 미가입자는 LOGIN으로 시작했어도 가입에 쓸 signupToken(24시간)을 받습니다. 로컬 또는 유효한 개발자 키로 호출한 공용 dev에서는 응답 본문의 토큰을 브라우저 쿠키로도 설정하므로 Swagger에서 이어서 가입 또는 세션 확인을 실행할 수 있습니다.',
   })
   @verificationBody
   @ApiOkResponse({
@@ -159,8 +161,9 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { id, code } = verificationInput(body);
-    const tokens = await this.otp.verify(id, code, req.get('X-Dev-Api-Key'));
-    setLocalAuthCookie(res, tokens);
+    const apiKey = req.get('X-Dev-Api-Key');
+    const tokens = await this.otp.verify(id, code, apiKey);
+    setDeveloperAuthCookie(apiKey, res, tokens);
     return tokens;
   }
 
@@ -192,14 +195,15 @@ export class AuthController {
   }
 
   private async register(role: MemberRole, req: Request, res: Response) {
+    const apiKey = req.get('X-Dev-Api-Key');
     const tokens = await this.registrations.register(
       role,
       readCookie(req.headers.cookie, signupCookie),
       idempotencyKey(req.get('Idempotency-Key')),
       registrationInput(role, req.body),
-      req.get('X-Dev-Api-Key'),
+      apiKey,
     );
-    setLocalAuthCookie(res, tokens);
+    setDeveloperAuthCookie(apiKey, res, tokens);
     return tokens;
   }
 
@@ -245,11 +249,9 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.sessions.revoke(
-      readCookie(cookie, sessionCookie),
-      req.get('X-Dev-Api-Key'),
-    );
-    if (process.env.JOBDAM_DEPLOY_ENV === 'local')
+    const apiKey = req.get('X-Dev-Api-Key');
+    await this.sessions.revoke(readCookie(cookie, sessionCookie), apiKey);
+    if (isDeveloperRequest(apiKey))
       res.clearCookie(sessionCookie, cookieOptions);
   }
 }

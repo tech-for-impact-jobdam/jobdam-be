@@ -23,14 +23,14 @@ export function createApiDocument(app: INestApplication, sharedDev = false) {
   builder.addCookieAuth('__Host-jobdam_session', {
     type: 'apiKey',
     description:
-      '로그인 응답의 sessionId를 담는 쿠키입니다. 로컬 Swagger에서는 번호 확인 또는 가입 성공 시 자동 설정됩니다.',
+      '로그인 응답의 sessionId를 담는 쿠키입니다. 로컬 Swagger와 개발자 키로 인증한 공용 dev Swagger에서는 번호 확인 또는 가입 성공 시 자동 설정됩니다.',
   });
   builder.addCookieAuth(
     '__Host-jobdam_signup',
     {
       type: 'apiKey',
       description:
-        '번호 확인 응답의 signupToken을 담는 쿠키입니다. 로컬 Swagger에서는 번호 확인 후 자동 설정되므로 가입 API를 바로 실행하세요.',
+        '번호 확인 응답의 signupToken을 담는 쿠키입니다. 로컬 Swagger와 개발자 키로 인증한 공용 dev Swagger에서는 번호 확인 후 자동 설정되므로 가입 API를 바로 실행하세요.',
     },
     'signupCookie',
   );

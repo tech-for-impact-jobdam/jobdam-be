@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
-  canUseTestAccounts,
+  isDeveloperRequest,
   devLoginPhone,
   phoneMode,
   shouldSeedTestAccounts,
@@ -54,7 +54,7 @@ it('requires the configured key only for dev test numbers', () => {
     expect(phoneMode('01012345678', 'SENIOR', candidate)).toBe('sms');
   }
   vi.stubEnv('DEV_API_KEY_SHA256', undefined);
-  expect(canUseTestAccounts(key)).toBe(false);
+  expect(isDeveloperRequest(key)).toBe(false);
   vi.stubEnv('DEV_API_KEY_SHA256_FILE', 'missing-dev-digest-file');
-  expect(canUseTestAccounts(key)).toBe(false);
+  expect(isDeveloperRequest(key)).toBe(false);
 });
