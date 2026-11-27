@@ -15,7 +15,7 @@ export class DatabaseController {
   @ApiIncludeEndpoint()
   @ApiOperation({ summary: 'JOB담 BE의 MySQL 연결 상태 확인' })
   @ApiOkResponse({
-    description: 'DB에 `SELECT 1`이 2초 안에 성공했습니다.',
+    description: '앱 DB 계정으로 `SELECT 1`이 2초 안에 성공했습니다.',
     schema: {
       type: 'object',
       required: ['status', 'service', 'db'],
@@ -31,6 +31,13 @@ export class DatabaseController {
     description:
       'DB 연결 정보가 없거나, 연결·쿼리에 실패했거나, 2초 안에 응답이 없습니다.',
     schema: {
+      type: 'object',
+      required: ['message', 'error', 'statusCode'],
+      properties: {
+        message: { type: 'string' },
+        error: { type: 'string' },
+        statusCode: { type: 'integer' },
+      },
       example: {
         message: 'Database unavailable',
         error: 'Service Unavailable',

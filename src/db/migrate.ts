@@ -12,7 +12,10 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { migrate } from 'drizzle-orm/mysql2/migrator';
 import { createConnection, type Connection } from 'mysql2/promise';
+import { shouldSeedTestAccounts } from '../auth/dev-test-phones.js';
 import { readMigrationConfig } from './database.config.js';
+import * as schema from './schema.js';
+import { seedDevAccounts } from './seed-dev-accounts.js';
 
 const MIGRATIONS_TABLE = '__drizzle_migrations';
 const TIME_LIMIT_MS = 120_000;
@@ -64,10 +67,15 @@ async function run(): Promise<number> {
   }, TIME_LIMIT_MS);
   try {
     const before = await countApplied(connection);
-    await migrate(drizzle(connection), {
+    const db = drizzle(connection, { schema, mode: 'default' });
+    await migrate(db, {
       migrationsFolder,
       migrationsTable: MIGRATIONS_TABLE,
     });
+    if (shouldSeedTestAccounts()) {
+      const created = await seedDevAccounts(db);
+      console.log(`Dev login accounts created: ${created}`);
+    }
     return (await countApplied(connection)) - before;
   } finally {
     clearTimeout(timer);
