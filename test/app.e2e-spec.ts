@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { createApiDocument } from './../src/swagger.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -23,11 +24,21 @@ describe('AppController (e2e)', () => {
       .expect('Hello World!');
   });
 
-  it('/api/health (GET) responds without a database or Observe credentials', () => {
-    return request(app.getHttpServer())
+  it('/api/health (GET) matches its documented success response', async () => {
+    const response = await request(app.getHttpServer())
       .get('/api/health')
       .expect(200)
       .expect({ status: 'ok', service: 'jobdam-be' });
+    const operation = createApiDocument(app).paths['/api/health']?.get;
+    const success = operation?.responses?.[response.status];
+    expect(response.type).toBe('application/json');
+    const schema =
+      success &&
+      'content' in success &&
+      success.content?.[response.type]?.schema;
+    expect(schema && 'example' in schema && schema.example).toEqual(
+      response.body,
+    );
   });
 
   afterEach(async () => {

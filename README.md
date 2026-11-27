@@ -37,6 +37,38 @@ $ pnpm install
 
 ## Compile and run the project
 
+### 로컬에서 Swagger로 API 호출하기
+
+저장소 루트에서 PowerShell로 실행합니다. 헬스체크에는 DB나 API 키가 필요하지 않습니다.
+
+```powershell
+pnpm install --frozen-lockfile
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+pnpm start:dev
+```
+
+1. 브라우저에서 [Swagger UI](http://localhost:4000/docs)를 엽니다. `PORT`를 설정했다면 주소의 포트를 바꿉니다.
+2. `GET /api/health`를 펼치고 **Try it out** → **Execute**를 누릅니다.
+3. **Server response**에서 상태 코드 `200`과 다음 JSON을 확인합니다.
+
+```json
+{ "status": "ok", "service": "jobdam-be" }
+```
+
+`pnpm start:dev`는 로컬 루프백에서 키 없이 Swagger를 사용할 수 있습니다.
+
+### 공용 dev에서 Swagger로 API 호출하기
+
+1. [dev Swagger UI](https://jobdam-api-dev.duckdns.org/docs)를 엽니다. 문서와 예시는 로그인 없이 볼 수 있습니다.
+2. **Authorize → devApiKey**에 기존 dev API 키를 입력하고 **Authorize**를 누릅니다. 페이지를 새로 열면 키를 다시 입력합니다.
+3. `GET /api/health`의 **Try it out → Execute**를 누릅니다. 올바른 키로 호출하면 `200`, 키가 없거나 틀리면 `401`입니다.
+
+개인 로그인이 필요한 API에서는 같은 API 도메인에서 로그인해 발급받은 세션 쿠키도 필요합니다. 브라우저가 해당 쿠키를 요청에 함께 보냅니다. dev 키는 Nginx에서 확인하고, 개인 로그인과 권한은 BE에서 확인합니다.
+
+공용 dev의 Compose에서만 `SWAGGER_ENABLED=true`를 지정합니다. 배포 이미지의 기본 설정에서는 문서 경로가 닫혀 있습니다.
+
+### 실행 명령
+
 ```bash
 # development
 $ pnpm run start
