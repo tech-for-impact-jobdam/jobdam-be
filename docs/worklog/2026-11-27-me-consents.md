@@ -1,0 +1,3 @@
+- 시니어 동의 조회, 본인 마케팅 동의 변경, 약관·공개 이력 조회를 구현하고 Swagger와 MySQL E2E를 추가했다.
+- 전용 MySQL 8.0.46에 마이그레이션 4개를 적용했다. 포맷, 린트, 빌드, 단위 38건, E2E 25건과 origin/main 기준 Swagger 검사를 모두 통과했다.
+- 공개 설정 담당자와 PUBLIC_PROFILE의 granted, version, created_at 저장 형식을 맞추고 인증 PR #8 병합 후 기능 diff를 다시 확인한다.
