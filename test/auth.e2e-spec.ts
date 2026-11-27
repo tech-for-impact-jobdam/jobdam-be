@@ -264,6 +264,8 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
           randomUUID(),
           { name: '테스트', consents },
         ).expect(201);
+        expect(proof.headers['set-cookie']).toBeUndefined();
+        expect(realSession.headers['set-cookie']).toBeUndefined();
         await http()
           .get('/v1/auth/session')
           .set('Cookie', '__Host-jobdam_session=' + realSession.body.sessionId)
@@ -271,6 +273,70 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
       } finally {
         vi.stubEnv('JOBDAM_DEPLOY_ENV', previous);
         vi.stubEnv('DEV_API_KEY_SHA256', previousDigest);
+      }
+    });
+
+    it('returns tokens in the body and sets host-only cookies for local Swagger', async () => {
+      const previous = process.env.JOBDAM_DEPLOY_ENV;
+      vi.stubEnv('JOBDAM_DEPLOY_ENV', 'local');
+      try {
+        const number = phone();
+        const challenge = await send(number).expect(201);
+        const proof = await verify(
+          challenge.body.phoneVerificationId,
+          codes.get(number)!,
+        ).expect(200);
+        function responseCookie(response: request.Response, name: string) {
+          const headers = response.get('Set-Cookie') ?? [];
+          const header = headers.find((value: string) =>
+            value.startsWith(name + '='),
+          );
+          if (!header) throw new Error('Missing Set-Cookie for ' + name);
+          for (const attribute of [
+            'Path=/',
+            'HttpOnly',
+            'Secure',
+            'SameSite=Lax',
+          ])
+            expect(header.split('; ')).toContain(attribute);
+          expect(header).not.toMatch(/; Domain=/i);
+          return header.split(';')[0];
+        }
+        const signup = responseCookie(proof, '__Host-jobdam_signup');
+        expect(signup).toBe('__Host-jobdam_signup=' + proof.body.signupToken);
+        const registration = await http()
+          .post('/v1/seniors/auth/registrations')
+          .set('Cookie', signup)
+          .set('Idempotency-Key', randomUUID())
+          .send({ name: '테스트', consents })
+          .expect(201);
+        expect(responseCookie(registration, '__Host-jobdam_signup')).toBe(
+          '__Host-jobdam_signup=',
+        );
+        const session = responseCookie(registration, '__Host-jobdam_session');
+        expect(session).toBe(
+          '__Host-jobdam_session=' + registration.body.sessionId,
+        );
+        await http().get('/v1/auth/session').set('Cookie', session).expect(204);
+        const logout = await http()
+          .delete('/v1/auth/session')
+          .set('Cookie', session)
+          .expect(204);
+        expect(responseCookie(logout, '__Host-jobdam_session')).toBe(
+          '__Host-jobdam_session=',
+        );
+        await http().get('/v1/auth/session').set('Cookie', session).expect(401);
+        await allowResend(challenge.body.phoneVerificationId);
+        const next = await send(number).expect(201);
+        const login = await verify(
+          next.body.phoneVerificationId,
+          codes.get(number)!,
+        ).expect(200);
+        expect(responseCookie(login, '__Host-jobdam_session')).toBe(
+          '__Host-jobdam_session=' + login.body.sessionId,
+        );
+      } finally {
+        vi.stubEnv('JOBDAM_DEPLOY_ENV', previous);
       }
     });
 

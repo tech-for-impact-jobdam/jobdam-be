@@ -23,14 +23,14 @@ export function createApiDocument(app: INestApplication, sharedDev = false) {
   builder.addCookieAuth('__Host-jobdam_session', {
     type: 'apiKey',
     description:
-      'FE 서버가 로그인 응답의 sessionId로 설정하는 쿠키입니다. 직접 호출 시 curl의 -b 옵션으로 전달할 수 있습니다.',
+      '로그인 응답의 sessionId를 담는 쿠키입니다. 로컬 Swagger에서는 번호 확인 또는 가입 성공 시 자동 설정됩니다.',
   });
   builder.addCookieAuth(
     '__Host-jobdam_signup',
     {
       type: 'apiKey',
       description:
-        '번호 확인 응답의 signupToken을 담는 가입 전용 쿠키입니다. 직접 호출 시 curl의 -b 옵션으로 전달하세요.',
+        '번호 확인 응답의 signupToken을 담는 쿠키입니다. 로컬 Swagger에서는 번호 확인 후 자동 설정되므로 가입 API를 바로 실행하세요.',
     },
     'signupCookie',
   );

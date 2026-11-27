@@ -11,7 +11,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import type { CookieOptions, Request, Response } from 'express';
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
@@ -43,6 +43,32 @@ import {
 import { OtpService } from './otp.service.js';
 import { RegistrationService } from './registration.service.js';
 import { SessionService } from './session.service.js';
+
+const signupCookie = '__Host-jobdam_signup';
+const sessionCookie = '__Host-jobdam_session';
+const cookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'lax',
+  path: '/',
+};
+
+function setLocalAuthCookie(
+  res: Response,
+  tokens: { signupToken: string } | { sessionId: string },
+) {
+  if (process.env.JOBDAM_DEPLOY_ENV !== 'local') return;
+  if ('signupToken' in tokens) {
+    res.clearCookie(sessionCookie, cookieOptions);
+    res.cookie(signupCookie, tokens.signupToken, {
+      ...cookieOptions,
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+  } else {
+    res.clearCookie(signupCookie, cookieOptions);
+    res.cookie(sessionCookie, tokens.sessionId, cookieOptions);
+  }
+}
 
 @Controller('v1')
 @ApiTags('인증')
@@ -94,7 +120,7 @@ export class AuthController {
   @ApiOperation({
     summary: '인증번호 확인 및 로그인·가입 분기',
     description:
-      '방금 받은 ID와 실제 6자리 코드를 입력하세요. 기존 시니어는 sessionId만, 기관·수요처는 SIGNED_IN과 sessionId를 받습니다. 미가입자는 LOGIN으로 시작했어도 가입에 쓸 signupToken(24시간)을 받습니다. FE 서버가 응답 본문의 토큰으로 쿠키를 설정합니다.',
+      '방금 받은 ID와 실제 6자리 코드를 입력하세요. 기존 시니어는 sessionId만, 기관·수요처는 SIGNED_IN과 sessionId를 받습니다. 미가입자는 LOGIN으로 시작했어도 가입에 쓸 signupToken(24시간)을 받습니다. 로컬 BE는 응답 본문의 토큰을 브라우저 쿠키로도 설정하므로 Swagger에서 이어서 가입 또는 세션 확인을 실행할 수 있습니다.',
   })
   @verificationBody
   @ApiOkResponse({
@@ -127,9 +153,15 @@ export class AuthController {
   )
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  verify(@Body() body: unknown, @Req() req: Request) {
+  async verify(
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const { id, code } = verificationInput(body);
-    return this.otp.verify(id, code, req.get('X-Dev-Api-Key'));
+    const tokens = await this.otp.verify(id, code, req.get('X-Dev-Api-Key'));
+    setLocalAuthCookie(res, tokens);
+    return tokens;
   }
 
   @Post('seniors/auth/registrations')
@@ -137,8 +169,8 @@ export class AuthController {
   @ApiOperation({ summary: '시니어 가입 완료' })
   @registrationDocs('SENIOR')
   @Header('Cache-Control', 'no-store')
-  senior(@Req() req: Request) {
-    return this.register('SENIOR', req);
+  senior(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.register('SENIOR', req, res);
   }
 
   @Post('org/auth/registrations')
@@ -146,8 +178,8 @@ export class AuthController {
   @ApiOperation({ summary: '중개기관 담당자 가입 완료' })
   @registrationDocs('ORG_STAFF')
   @Header('Cache-Control', 'no-store')
-  org(@Req() req: Request) {
-    return this.register('ORG_STAFF', req);
+  org(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.register('ORG_STAFF', req, res);
   }
 
   @Post('business/auth/registrations')
@@ -155,18 +187,20 @@ export class AuthController {
   @ApiOperation({ summary: '민간 수요처 담당자 가입 완료' })
   @registrationDocs('BUSINESS')
   @Header('Cache-Control', 'no-store')
-  business(@Req() req: Request) {
-    return this.register('BUSINESS', req);
+  business(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.register('BUSINESS', req, res);
   }
 
-  private register(role: MemberRole, req: Request) {
-    return this.registrations.register(
+  private async register(role: MemberRole, req: Request, res: Response) {
+    const tokens = await this.registrations.register(
       role,
-      readCookie(req.headers.cookie, '__Host-jobdam_signup'),
+      readCookie(req.headers.cookie, signupCookie),
       idempotencyKey(req.get('Idempotency-Key')),
       registrationInput(role, req.body),
       req.get('X-Dev-Api-Key'),
     );
+    setLocalAuthCookie(res, tokens);
+    return tokens;
   }
 
   @Get('auth/session')
@@ -184,7 +218,7 @@ export class AuthController {
     @Res() res: Response,
   ) {
     const account = await this.sessions.current(
-      readCookie(cookie, '__Host-jobdam_session'),
+      readCookie(cookie, sessionCookie),
       req.get('X-Dev-Api-Key'),
     );
     res
@@ -206,10 +240,16 @@ export class AuthController {
     'UNAUTHENTICATED',
   )
   @HttpCode(204)
-  logout(@Headers('cookie') cookie: string | undefined, @Req() req: Request) {
-    return this.sessions.revoke(
-      readCookie(cookie, '__Host-jobdam_session'),
+  async logout(
+    @Headers('cookie') cookie: string | undefined,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.sessions.revoke(
+      readCookie(cookie, sessionCookie),
       req.get('X-Dev-Api-Key'),
     );
+    if (process.env.JOBDAM_DEPLOY_ENV === 'local')
+      res.clearCookie(sessionCookie, cookieOptions);
   }
 }
