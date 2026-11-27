@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "7b7860de-98cc-4b07-9d3b-e2ce204d4266",
+  "id": "f9c57b60-3b4b-4f62-af5b-ddcaec7a86e7",
   "prevId": "bed592b7-7767-48c2-9774-528b58b3d7b0",
   "tables": {
     "business_inquiry": {
@@ -19,27 +19,6 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "request_key_hash": {
-          "name": "request_key_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "body_hash": {
-          "name": "body_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "requested_public_id": {
-          "name": "requested_public_id",
-          "type": "varchar(34)",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "senior_profile_id": {
@@ -227,15 +206,7 @@
           ]
         }
       },
-      "uniqueConstraints": {
-        "uk_business_inquiry_request": {
-          "name": "uk_business_inquiry_request",
-          "columns": [
-            "business_profile_id",
-            "request_key_hash"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "checkConstraint": {
         "ck_business_inquiry_status": {
           "name": "ck_business_inquiry_status",
@@ -451,6 +422,13 @@
         "job_category": {
           "name": "job_category",
           "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "job_type": {
+          "name": "job_type",
+          "type": "varchar(10)",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -679,6 +657,10 @@
       },
       "uniqueConstraints": {},
       "checkConstraint": {
+        "ck_job_type": {
+          "name": "ck_job_type",
+          "value": "job_type IN ('TYPE_1','TYPE_2','TYPE_3')"
+        },
         "ck_job_program_type": {
           "name": "ck_job_program_type",
           "value": "program_type IN ('PUBLIC_SERVICE','COMPETENCY','COMMUNITY')"
@@ -2735,14 +2717,6 @@
           "notNull": true,
           "autoincrement": true
         },
-        "public_id": {
-          "name": "public_id",
-          "type": "varchar(34)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(concat('p_', lower(hex(random_bytes(16)))))"
-        },
         "member_id": {
           "name": "member_id",
           "type": "bigint",
@@ -3052,12 +3026,6 @@
         }
       },
       "uniqueConstraints": {
-        "uk_senior_profile_public_id": {
-          "name": "uk_senior_profile_public_id",
-          "columns": [
-            "public_id"
-          ]
-        },
         "uk_senior_profile_member": {
           "name": "uk_senior_profile_member",
           "columns": [

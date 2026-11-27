@@ -40,6 +40,8 @@ import {
   MEMBER_ROLES,
   PROFILE_ITEM_COMPARE_RULES,
   PROFILE_ITEM_RESPONSE_TYPES,
+  PARTICIPATION_TYPES,
+  type ParticipationType,
   PROGRAM_TYPES,
   REQUIREMENT_LEVELS,
   type AnswerSource,
@@ -764,6 +766,7 @@ export const job = mysqlTable(
     title: varchar('title', { length: 100 }).notNull(),
     /** 직무분야. 예: 돌봄·복지지원 */
     jobCategory: varchar('job_category', { length: 50 }),
+    jobType: varchar('job_type', { length: 10 }).$type<ParticipationType>(),
     /** 사업유형: PUBLIC_SERVICE | COMPETENCY | COMMUNITY */
     programType: varchar('program_type', { length: 20 })
       .$type<ProgramType>()
@@ -826,6 +829,7 @@ export const job = mysqlTable(
       columns: [t.regionId],
       foreignColumns: [region.id],
     }),
+    check('ck_job_type', inList('job_type', PARTICIPATION_TYPES)),
     check('ck_job_program_type', inList('program_type', PROGRAM_TYPES)),
     check('ck_job_status', inList('status', JOB_STATUSES)),
     check('ck_job_time_slot', inList('time_slot', JOB_TIME_SLOTS)),

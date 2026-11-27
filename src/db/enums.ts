@@ -70,6 +70,9 @@ export const EXPERIENCE_TYPES = [
 ] as const;
 export type ExperienceType = (typeof EXPERIENCE_TYPES)[number];
 
+export const PARTICIPATION_TYPES = ['TYPE_1', 'TYPE_2', 'TYPE_3'] as const;
+export type ParticipationType = (typeof PARTICIPATION_TYPES)[number];
+
 export const PROGRAM_TYPES = [
   'PUBLIC_SERVICE',
   'COMPETENCY',
