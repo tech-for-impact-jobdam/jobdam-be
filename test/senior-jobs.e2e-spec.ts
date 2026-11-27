@@ -222,7 +222,7 @@ describe.skipIf(process.env.SENIOR_JOBS_MYSQL_TEST !== '1')(
             db
               .select({ n: count() })
               .from(seniorProfile)
-              .where(like(seniorProfile.phone, '0009100000%')),
+              .where(like(seniorProfile.phone, '0009200000%')),
           ]);
         const before = await totals();
         await Promise.all([seedDevJobInterests(db), seedDevJobInterests(db)]);

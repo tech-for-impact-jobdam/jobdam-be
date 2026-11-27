@@ -26,7 +26,7 @@ const statuses = [
 // 기관 인력풀과 겹치는 슬롯 0의 네 번호만 별도 대역으로 옮긴다.
 function fixturePhone(slot: number, index: number) {
   return slot === 0 && index < 4
-    ? `0009100000${index}`
+    ? `0009200000${index}`
     : `0009000${slot}00${index}`;
 }
 
