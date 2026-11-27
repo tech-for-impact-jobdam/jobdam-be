@@ -489,6 +489,9 @@ export const seniorProfile = mysqlTable(
     }).$type<HouseholdType>(),
     /** 참여 사업유형: PUBLIC_SERVICE | COMPETENCY | COMMUNITY */
     programType: varchar('program_type', { length: 20 }).$type<ProgramType>(),
+    participationType: varchar('participation_type', {
+      length: 10,
+    }).$type<ParticipationType>(),
     /** 선발 점수 (중개기관 입력). 입력 전 NULL */
     seniorSelection: int('senior_selection'),
     hasPriorParticipation: boolean('has_prior_participation'),
@@ -536,6 +539,10 @@ export const seniorProfile = mysqlTable(
   },
   (t) => [
     unique('uk_senior_profile_public_id').on(t.publicId),
+    check(
+      'ck_senior_participation_type',
+      inList('participation_type', PARTICIPATION_TYPES),
+    ),
     unique('uk_senior_profile_member').on(t.memberId),
     unique('uk_senior_profile_phone').on(t.phone),
     index('idx_senior_profile_org_assignment').on(

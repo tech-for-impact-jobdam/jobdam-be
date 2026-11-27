@@ -43,6 +43,13 @@
       "when": 1795784380464,
       "tag": "0005_business_talents",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1795794036840,
+      "tag": "0006_org_senior_participation",
+      "breakpoints": true
     }
   ]
 }

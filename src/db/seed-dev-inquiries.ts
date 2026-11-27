@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { devLoginPhone } from '../auth/dev-test-phones.js';
 import type { Database } from './database.tokens.js';
 import { lockOtpScope } from '../auth/otp.service.js';
@@ -71,6 +71,38 @@ async function seedSlot(tx: AuthTransaction, slot: number) {
     .innerJoin(member, eq(businessProfile.memberId, member.id))
     .where(eq(member.phone, devLoginPhone('BUSINESS', slot)));
   if (!staff || !company) return;
+  const phone = '0009100000' + slot;
+  // 통합 전 문의 시드가 직접 만든 예시 인재만 새 번호로 옮긴다. FK와 상담 기록은 보존한다.
+  const [legacy] = await tx
+    .select({ id: seniorProfile.id })
+    .from(seniorProfile)
+    .innerJoin(
+      businessInquiry,
+      eq(businessInquiry.seniorProfileId, seniorProfile.id),
+    )
+    .where(
+      and(
+        eq(seniorProfile.phone, '0009000000' + slot),
+        eq(seniorProfile.name, '상담 예시 인재 ' + slot),
+        isNull(seniorProfile.memberId),
+        eq(businessInquiry.businessProfileId, company.id),
+        eq(
+          businessInquiry.requestKeyHash,
+          digest('dev-org-inquiries-v1/' + slot + '/targeted'),
+        ),
+      ),
+    );
+  if (legacy) {
+    const [occupied] = await tx
+      .select({ id: seniorProfile.id })
+      .from(seniorProfile)
+      .where(eq(seniorProfile.phone, phone));
+    if (!occupied)
+      await tx
+        .update(seniorProfile)
+        .set({ phone })
+        .where(eq(seniorProfile.id, legacy.id));
+  }
   for (const sample of samples) {
     const requestKeyHash = digest(
       'dev-org-inquiries-v1/' + slot + '/' + sample.key,
@@ -88,7 +120,7 @@ async function seedSlot(tx: AuthTransaction, slot: number) {
     let seniorId: number | null = null;
     if (!sample.general) {
       // 로그인·가입 테스트 번호와 다른 기관 관리용 가상 인재다.
-      const phone = '0009000000' + slot;
+
       const [profile] = await tx
         .select({ id: seniorProfile.id, org: seniorProfile.organizationId })
         .from(seniorProfile)
