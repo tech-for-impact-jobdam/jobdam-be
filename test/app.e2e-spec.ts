@@ -61,9 +61,15 @@ describe('AppController (e2e)', () => {
     expect(response.body).toEqual(schema.example);
   });
 
-  it('/api/health/db returns 503 without a configured database', async () => {
+  it('/api/health/db returns its documented 503 without a configured database', async () => {
     // DB_* are read once at boot, so clear them before creating this app.
-    for (const key of ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'])
+    for (const key of [
+      'DB_HOST',
+      'DB_NAME',
+      'DB_USER',
+      'DB_PASSWORD',
+      'DB_PASSWORD_FILE',
+    ])
       vi.stubEnv(key, '');
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
@@ -74,11 +80,17 @@ describe('AppController (e2e)', () => {
       const response = await request(unconfigured.getHttpServer())
         .get('/api/health/db')
         .expect(503);
-      const documented = createApiDocument(unconfigured).paths['/api/health/db']
-        .get!.responses[response.status] as ResponseObject;
-      const schema = documented.content?.['application/json']
-        .schema as SchemaObject;
-      expect(response.body).toEqual(schema.example);
+      expect(response.body.message).toBe('Database unavailable');
+      const failure =
+        createApiDocument(unconfigured).paths['/api/health/db']?.get
+          ?.responses?.[response.status];
+      const schema =
+        failure &&
+        'content' in failure &&
+        failure.content?.[response.type]?.schema;
+      expect(schema && 'example' in schema && schema.example).toEqual(
+        response.body,
+      );
     } finally {
       await unconfigured.close();
     }
