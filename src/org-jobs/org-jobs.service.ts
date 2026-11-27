@@ -20,6 +20,7 @@ import {
   jobRequirementItem,
   orgStaff,
   profileItem,
+  profileItemOption,
   region,
 } from '../db/schema.js';
 import {
@@ -124,17 +125,42 @@ async function checkReferences(tx: Tx, fields: JobPatch) {
   if (fields.requirements?.length) {
     const ids = fields.requirements.map((item) => item.profileItemId);
     const rows = await tx
-      .select({ id: profileItem.id })
+      .select({
+        id: profileItem.id,
+        responseType: profileItem.responseType,
+        optionLevel: profileItemOption.level,
+      })
       .from(profileItem)
+      .leftJoin(
+        profileItemOption,
+        eq(profileItemOption.profileItemId, profileItem.id),
+      )
       .where(inArray(profileItem.id, ids))
       .for('share');
-    const known = new Set(rows.map((row) => row.id));
-    const missing = ids.findIndex((id) => !known.has(id));
-    if (missing !== -1)
-      invalid(
-        'requirements[' + missing + '].profileItemId',
-        '등록된 조건을 선택해 주세요.',
-      );
+    const levelsByItem = new Map<number, Set<number>>();
+    for (const { id, responseType, optionLevel } of rows) {
+      if (responseType === 'SINGLE_CHOICE') {
+        const levels = levelsByItem.get(id) ?? new Set<number>();
+        if (optionLevel !== null) levels.add(optionLevel);
+        levelsByItem.set(id, levels);
+      } else {
+        levelsByItem.set(
+          id,
+          new Set(responseType === 'SCALE_3' ? [0, 1, 2] : [0, 1]),
+        );
+      }
+    }
+    for (const [index, item] of fields.requirements.entries()) {
+      const field = `requirements[${index}]`;
+      const levels = levelsByItem.get(item.profileItemId);
+      if (!levels)
+        invalid(field + '.profileItemId', '등록된 조건을 선택해 주세요.');
+      if (!levels.has(item.requiredLevel))
+        invalid(
+          field + '.requiredLevel',
+          '해당 항목에 등록된 응답 단계를 선택해 주세요.',
+        );
+    }
   }
 }
 async function insertRequirements(tx: Tx, id: number, items: Requirement[]) {

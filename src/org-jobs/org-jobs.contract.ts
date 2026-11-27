@@ -47,7 +47,11 @@ export const objectSchema = (
 export const requirementSchema = objectSchema({
   profileItemId: idSchema,
   requirementLevel: enumeration(REQUIREMENT_LEVELS),
-  requiredLevel: integer(127),
+  requiredLevel: {
+    ...integer(127),
+    description:
+      'YES_NO·MULTI_CHOICE는 0 또는 1, SCALE_3는 0~2, SINGLE_CHOICE는 해당 항목에 등록된 보기의 level입니다.',
+  },
 });
 const jobFields = {
   title: { ...text(100), minLength: 1, pattern: '\\S' },

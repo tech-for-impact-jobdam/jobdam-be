@@ -14,6 +14,7 @@ import {
   member,
   organization,
   orgStaff,
+  profileItem,
   seniorProfile,
 } from '../src/db/schema.js';
 import { createApiDocument } from '../src/swagger.js';
@@ -237,6 +238,40 @@ describe.skipIf(process.env.ORG_JOBS_MYSQL_TEST !== '1')(
       await patch(id, { regionId: '99999999' }).expect(422);
       await post({ ...base, occupiedCount: 9 }).expect(422);
     });
+    it.each([
+      ['WALK_STAIRS', 1, 2],
+      ['WORK_DAY_MON', 0, 2],
+      ['HAND_GENERAL', 2, 3],
+      ['WALK_DURATION', 3, 0],
+    ] as const)(
+      'validates %s levels on create and replace',
+      async (code, valid, invalid) => {
+        const [item] = await db
+          .select({ id: profileItem.id })
+          .from(profileItem)
+          .where(eq(profileItem.code, code));
+        const condition = {
+          ...requirement,
+          profileItemId: String(item.id),
+          requiredLevel: valid,
+        };
+        const bad = { ...condition, requiredLevel: invalid };
+        const rejected = await post({ ...base, requirements: [bad] }).expect(
+          422,
+        );
+        expect(rejected.body.details.fieldErrors[0].field).toBe(
+          'requirements[0].requiredLevel',
+        );
+        const {
+          body: { id },
+        } = await post({ ...base, requirements: [condition] }).expect(201);
+        const update = await patch(id, { requirements: [bad] }).expect(422);
+        expect(update.body.details.fieldErrors[0].field).toBe(
+          'requirements[0].requiredLevel',
+        );
+        expect((await get(id)).body.requirements).toEqual([condition]);
+      },
+    );
     it('counts each holding status once, allows closure, and preserves reservations', async () => {
       const {
         body: { id },
