@@ -1,0 +1,2 @@
+ALTER TABLE `senior_profile` ADD `participation_type` varchar(10);--> statement-breakpoint
+ALTER TABLE `senior_profile` ADD CONSTRAINT `ck_senior_participation_type` CHECK (participation_type IN ('TYPE_1','TYPE_2','TYPE_3'));
