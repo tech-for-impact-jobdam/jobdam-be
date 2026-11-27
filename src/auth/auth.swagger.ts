@@ -103,7 +103,7 @@ export const verificationBody = ApiBody({
         description: '문자 또는 개발용 테스트 코드. 앞자리 0을 유지하세요.',
       },
     },
-    example: { phoneVerificationId: '42', code: '012345' },
+    example: { phoneVerificationId: '42', code: '020718' },
   },
 });
 
