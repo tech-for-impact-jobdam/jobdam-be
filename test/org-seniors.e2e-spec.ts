@@ -158,7 +158,8 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
         organizationName: 'Dev 테스트 시니어클럽 8',
         consents: { terms: true, privacy: true },
       });
-      const list = await get(pool).expect(200);
+      const received = { applicationStatus: 'RECEIVED' };
+      const list = await get(pool).query(received).expect(200);
       documented(pool, 'get', list);
       expect(
         list.body.items.map(
@@ -185,8 +186,9 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
         })
         .expect(200);
       expect(f.body.items).toHaveLength(1);
-      const first = await get(pool).query({ limit: 2 });
+      const first = await get(pool).query({ ...received, limit: 2 });
       const second = await get(pool).query({
+        ...received,
         limit: 2,
         cursor: first.body.nextCursor,
       });
@@ -305,6 +307,7 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
       const actor = await cookie(staff.id),
         business = await cookie(biz.id);
       const before = (await get(dashboard, actor)).body;
+      const otherBefore = (await get(dashboard, other).expect(200)).body;
       expect(before.assignments).toBeNull();
       const created = await http()
         .post('/v1/org/jobs')
@@ -438,9 +441,11 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
           .length,
       );
       const outsider = await get(dashboard, other);
-      expect(outsider.body.recentOffers).toEqual([]);
-      expect(outsider.body.jobs.remaining).toBe(0);
-      expect(outsider.body.inquiries.total).toBe(old.total + 1);
+      expect(outsider.body.recentOffers).toEqual(otherBefore.recentOffers);
+      expect(outsider.body.jobs.remaining).toBe(otherBefore.jobs.remaining);
+      expect(outsider.body.inquiries.total).toBe(
+        otherBefore.inquiries.total + 1,
+      );
     });
   },
 );

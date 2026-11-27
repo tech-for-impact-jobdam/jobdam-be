@@ -110,6 +110,14 @@ Swagger UI의 **인증**에서 `POST /v1/auth/otp-challenges`를 실행한 뒤 �
 
 가입 요청은 `__Host-jobdam_signup` 쿠키에 번호 확인 응답의 `signupToken`을 담고 `Idempotency-Key` 헤더를 함께 보냅니다. 같은 가입 요청을 재시도할 때는 키와 본문을 그대로 사용하세요.
 
+### 시니어 일자리와 관심 시연
+
+위 설정으로 `pnpm db:migrate`를 실행하면 팀원별 기관 슬롯 X에 `[예시 X] 복지관 안내`와 `[예시 X] 모집 종료 안내`가 생성됩니다. 같은 번호 슬롯의 시니어만 처음부터 안내 일자리에 관심이 있습니다. 시드를 재실행해도 직접 해제한 관심이나 바꾼 모집 상태를 복구하지 않습니다.
+
+1. 비로그인으로 `GET /v1/jobs`에서 안내 일자리를 찾아 `items[].id`를 복사합니다. `GET /v1/jobs/{jobId}`에서 `remaining=1`, `pending=1`, `confirmed=3`, `interested=false`를 확인합니다. 종료 일자리는 기관 계정의 `GET /v1/org/jobs`에서 ID를 확인할 수 있고 공개 상세는 404입니다.
+2. 위 OTP 절차로 `000-0000-1000`에 로그인합니다. 슬롯 0 안내 일자리는 `interested=true`이며 `GET /v1/jobs?interestOnly=true`에 나타납니다. 다른 브라우저 세션에서 `000-0000-1001`로 같은 일자리를 조회하면 `false`입니다.
+3. 두 번째 계정으로 `/v1/seniors/me/interests/{jobId}`에 PUT을 두 번 보내면 두 요청 모두 200과 `interested=true`를 반환합니다. 이어서 DELETE를 두 번 보내면 두 요청 모두 본문 없는 204입니다. 첫 계정의 관심과 두 계정이 조회하는 정원은 유지됩니다.
+
 ### 실행 명령
 
 기관 인력풀을 확인할 때는 로컬 DB를 설정한 뒤 PowerShell에서 다음 명령을 실행하세요.

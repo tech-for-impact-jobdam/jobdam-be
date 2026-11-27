@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
-  asc,
   desc,
   eq,
   getTableColumns,
@@ -10,6 +9,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { holdingJoin, stats, readRequirements } from '../db/job-reads.js';
 import { AuthError } from '../auth/auth-error.js';
 import type { AuthenticatedRequest } from '../auth/session-auth.guard.js';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
@@ -39,24 +39,6 @@ const notFound = () =>
   new AuthError(404, 'NOT_FOUND', '일자리를 찾을 수 없습니다.');
 const forbidden = () =>
   new AuthError(403, 'FORBIDDEN', '기관 담당자 권한이 필요합니다.');
-const pending =
-  sql<number>`count(case when ${jobAssignment.status} = 'PROPOSED' then 1 end)`.mapWith(
-    Number,
-  );
-const confirmed =
-  sql<number>`count(case when ${jobAssignment.status} = 'ACCEPTED' then 1 end)`.mapWith(
-    Number,
-  );
-// The join only includes assignments that reserve a place.
-const remaining =
-  sql<number>`${job.capacity} - ${job.occupiedCount} - cast(count(${jobAssignment.id}) as signed)`.mapWith(
-    Number,
-  );
-const holdingJoin = and(
-  eq(jobAssignment.jobId, job.id),
-  inArray(jobAssignment.status, CAPACITY_HOLDING_ASSIGNMENT_STATUSES),
-);
-const stats = { pending, confirmed, remaining };
 const listFields = {
   id: job.id,
   title: job.title,
@@ -71,18 +53,6 @@ const listFields = {
   occupiedCount: job.occupiedCount,
   ...stats,
 };
-const requirementFields = {
-  profileItemId: jobRequirementItem.profileItemId,
-  requirementLevel: jobRequirementItem.requirementLevel,
-  requiredLevel: jobRequirementItem.requiredLevel,
-};
-function readRequirements(db: Tx, jobId: number) {
-  return db
-    .select(requirementFields)
-    .from(jobRequirementItem)
-    .where(eq(jobRequirementItem.jobId, jobId))
-    .orderBy(asc(jobRequirementItem.profileItemId));
-}
 function serialize<T extends { id: number; regionId: number }>(row: T) {
   return { ...row, id: String(row.id), regionId: String(row.regionId) };
 }
@@ -205,8 +175,8 @@ export class OrgJobsService {
         hasVacancy === undefined
           ? undefined
           : hasVacancy
-            ? sql`${remaining} > 0`
-            : sql`${remaining} = 0`,
+            ? sql`${stats.remaining} > 0`
+            : sql`${stats.remaining} = 0`,
       )
       .orderBy(desc(job.id))
       .limit(limit + 1);
