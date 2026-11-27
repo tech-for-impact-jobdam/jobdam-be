@@ -29,6 +29,13 @@
       "when": 1795676451772,
       "tag": "0003_auth_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1795783702240,
+      "tag": "0004_business_talents",
+      "breakpoints": true
     }
   ]
 }

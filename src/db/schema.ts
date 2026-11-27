@@ -458,6 +458,9 @@ export const seniorProfile = mysqlTable(
   'senior_profile',
   {
     id: id(),
+    publicId: varchar('public_id', { length: 34 })
+      .notNull()
+      .default(sql`(concat('p_', lower(hex(random_bytes(16)))))`),
     /** 엑셀 등록 시 NULL, 같은 번호로 로그인하면 연결 */
     memberId: ref('member_id'),
     /** 소속 시니어클럽 */
@@ -530,6 +533,7 @@ export const seniorProfile = mysqlTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    unique('uk_senior_profile_public_id').on(t.publicId),
     unique('uk_senior_profile_member').on(t.memberId),
     unique('uk_senior_profile_phone').on(t.phone),
     index('idx_senior_profile_org_assignment').on(
@@ -1061,6 +1065,10 @@ export const businessInquiry = mysqlTable(
   {
     id: id(),
     businessProfileId: ref('business_profile_id').notNull(),
+    // 기존 문의는 키가 없다. 신규 문의는 최초 접수 결과를 재생할 수 있도록 보관한다.
+    requestKeyHash: varchar('request_key_hash', { length: 64 }),
+    bodyHash: varchar('body_hash', { length: 64 }),
+    requestedPublicId: varchar('requested_public_id', { length: 34 }),
     /** 관심 인재 (시니어 탈퇴 시 NULL) */
     seniorProfileId: ref('senior_profile_id'),
     /** 문의를 받는 기관 (접수 시점 시니어의 소속 기관). NULL = 인재를 지정하지 않은 일반 문의 */
@@ -1090,6 +1098,10 @@ export const businessInquiry = mysqlTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    unique('uk_business_inquiry_request').on(
+      t.businessProfileId,
+      t.requestKeyHash,
+    ),
     index('idx_business_inquiry_org').on(
       t.organizationId,
       t.status,
