@@ -1,15 +1,19 @@
 import {
   Body,
+  type ArgumentsHost,
+  Catch,
+  type ExceptionFilter,
   Controller,
   Delete,
   Get,
   Header,
-  Headers,
   HttpCode,
   Inject,
   Post,
   Req,
   Res,
+  UseFilters,
+  UseGuards,
 } from '@nestjs/common';
 import type { CookieOptions, Request, Response } from 'express';
 import {
@@ -44,9 +48,14 @@ import { isDeveloperRequest } from './dev-test-phones.js';
 import { OtpService } from './otp.service.js';
 import { RegistrationService } from './registration.service.js';
 import { SessionService } from './session.service.js';
+import { UnauthenticatedError } from './auth-error.js';
+import {
+  SessionAuthGuard,
+  sessionCookie,
+  type AuthenticatedRequest,
+} from './session-auth.guard.js';
 
 const signupCookie = '__Host-jobdam_signup';
-const sessionCookie = '__Host-jobdam_session';
 const cookieOptions: CookieOptions = {
   httpOnly: true,
   secure: true,
@@ -69,6 +78,19 @@ function setDeveloperAuthCookie(
   } else {
     res.clearCookie(signupCookie, cookieOptions);
     res.cookie(sessionCookie, tokens.sessionId, cookieOptions);
+  }
+}
+
+// GET /auth/session reports an invalid session with an empty 401 response.
+@Catch(UnauthenticatedError)
+class SessionStatusFilter implements ExceptionFilter<UnauthenticatedError> {
+  catch(_error: UnauthenticatedError, host: ArgumentsHost) {
+    host
+      .switchToHttp()
+      .getResponse<Response>()
+      .set('Cache-Control', 'no-store')
+      .status(401)
+      .end();
   }
 }
 
@@ -208,6 +230,8 @@ export class AuthController {
   }
 
   @Get('auth/session')
+  @UseGuards(SessionAuthGuard)
+  @UseFilters(SessionStatusFilter)
   @ApiIncludeEndpoint()
   @ApiCookieAuth()
   @ApiOperation({ summary: '로그인 세션 확인' })
@@ -216,22 +240,12 @@ export class AuthController {
     description:
       '세션 쿠키가 없거나 유효하지 않습니다. BE 응답 본문이 없습니다.',
   })
-  async session(
-    @Req() req: Request,
-    @Headers('cookie') cookie: string | undefined,
-    @Res() res: Response,
-  ) {
-    const account = await this.sessions.current(
-      readCookie(cookie, sessionCookie),
-      req.get('X-Dev-Api-Key'),
-    );
-    res
-      .set('Cache-Control', 'no-store')
-      .status(account ? 204 : 401)
-      .end();
-  }
+  @HttpCode(204)
+  @Header('Cache-Control', 'no-store')
+  session(): void {}
 
   @Delete('auth/session')
+  @UseGuards(SessionAuthGuard)
   @ApiIncludeEndpoint()
   @ApiCookieAuth()
   @ApiOperation({ summary: '로그아웃' })
@@ -245,12 +259,14 @@ export class AuthController {
   )
   @HttpCode(204)
   async logout(
-    @Headers('cookie') cookie: string | undefined,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
   ) {
     const apiKey = req.get('X-Dev-Api-Key');
-    await this.sessions.revoke(readCookie(cookie, sessionCookie), apiKey);
+    await this.sessions.revokeForMember(
+      readCookie(req.headers.cookie, sessionCookie),
+      req.user.memberId,
+    );
     if (isDeveloperRequest(apiKey))
       res.clearCookie(sessionCookie, cookieOptions);
   }

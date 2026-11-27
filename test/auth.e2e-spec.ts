@@ -1,4 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { AuthModule } from '../src/auth/auth.module.js';
+import {
+  SessionAuthGuard,
+  type AuthenticatedRequest,
+} from '../src/auth/session-auth.guard.js';
 import { Test } from '@nestjs/testing';
 import type { ResponseObject, SchemaObject } from '@nestjs/swagger';
 import { createApiDocument } from '../src/swagger.js';
@@ -19,6 +25,16 @@ import {
   phoneVerification,
   seniorProfile,
 } from '../src/db/schema.js';
+
+// Exercise the guard from a consuming module as well as the auth controller.
+@Controller('v1/test-member')
+@UseGuards(SessionAuthGuard)
+class GuardedMemberController {
+  @Get()
+  member(@Req() req: AuthenticatedRequest) {
+    return req.user;
+  }
+}
 
 // Run against a migrated, disposable MySQL DB, never an application database.
 describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
@@ -43,7 +59,10 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
         throw new Error('Use a disposable jobdam_auth_test database');
       vi.stubEnv('AUTH_OTP_KEY', randomBytes(32).toString('hex'));
       vi.stubEnv('AUTH_REPLAY_KEY', randomBytes(32).toString('hex'));
-      const module = await Test.createTestingModule({ imports: [AppModule] })
+      const module = await Test.createTestingModule({
+        imports: [AppModule, AuthModule],
+        controllers: [GuardedMemberController],
+      })
         .overrideProvider(SmsService)
         .useValue({ send: sms })
         .compile();
@@ -178,6 +197,20 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
             .expect(200);
           expectDocumentedPost('/v1/auth/otp-verifications', session);
           const cookie = '__Host-jobdam_session=' + session.body.sessionId;
+          const account = accounts.find(
+            (item) => item.phone === prefix + '003',
+          )!;
+          await http()
+            .get('/v1/test-member')
+            .set('Cookie', cookie)
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(200, { memberId: account.id, role });
+          await http().get('/v1/test-member').set('Cookie', cookie).expect(401);
+          await http()
+            .get('/v1/test-member')
+            .set('Cookie', cookie + '; ' + cookie)
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(401);
           await http()
             .get('/v1/auth/session')
             .set('Cookie', cookie)

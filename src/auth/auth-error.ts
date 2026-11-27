@@ -33,8 +33,12 @@ export const roleConflict = () =>
   new AuthError(409, 'ROLE_CONFLICT', '해당 역할로 진행할 수 없습니다.');
 export const existingAccount = () =>
   new AuthError(409, 'ACCOUNT_ALREADY_EXISTS', '이미 가입한 번호입니다.');
-export const unauthenticated = () =>
-  new AuthError(401, 'UNAUTHENTICATED', '로그인이 필요합니다.');
+export class UnauthenticatedError extends AuthError {
+  constructor() {
+    super(401, 'UNAUTHENTICATED', '로그인이 필요합니다.');
+  }
+}
+export const unauthenticated = () => new UnauthenticatedError();
 export const smsUnavailable = () =>
   new AuthError(
     503,

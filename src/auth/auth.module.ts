@@ -12,6 +12,7 @@ import { AuthError } from './auth-error.js';
 import { OtpService } from './otp.service.js';
 import { RegistrationService } from './registration.service.js';
 import { SessionService } from './session.service.js';
+import { SessionAuthGuard } from './session-auth.guard.js';
 import { SmsService } from './sms.service.js';
 
 // JSON parser errors occur before Nest dispatches to a controller.
@@ -54,9 +55,10 @@ class ApiExceptionFilter extends BaseExceptionFilter {
     OtpService,
     SmsService,
     SessionService,
+    SessionAuthGuard,
     RegistrationService,
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
   ],
-  exports: [SessionService],
+  exports: [SessionService, SessionAuthGuard],
 })
 export class AuthModule {}

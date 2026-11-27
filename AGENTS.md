@@ -40,9 +40,16 @@ docs: add setup steps to README
 - TypeScript를 수정하면 커밋 전에 `pnpm run format`을 실행한다. 이 명령은 `src/`와 `test/` 전체에 적용되므로 커밋할 때 작업과 무관한 포맷 변경이 섞였는지 확인한다.
 - API를 변경하면 `pnpm run lint`, `pnpm run build`, `pnpm run test`, `pnpm run test:e2e`로 검증한다. e2e 테스트에서는 합의한 성공·오류 예시의 HTTP 상태 코드와 응답 본문을 확인한다.
 
+### 로그인 세션과 접근 권한
+
+- 로그인이 필요한 **모든 API**에 `@UseGuards(SessionAuthGuard)`와 Swagger용 `@ApiCookieAuth()`를 적용한다. 기능 모듈은 `AuthModule`을 import한다. 컨트롤러의 모든 경로가 회원 전용이면 클래스에, 공개 경로가 섞여 있으면 보호할 핸들러에 붙인다.
+- OTP 발송·번호 확인은 로그인 전에 호출한다. 가입 완료는 가입 전용 쿠키로 검증한다. 이 경로와 공개 API에는 로그인 가드를 적용하지 않는다.
+- 가드를 통과한 핸들러는 `@Req() req: AuthenticatedRequest`의 `req.user.memberId`와 `req.user.role`을 사용한다. 가드와 요청 타입은 `src/auth/session-auth.guard.ts`에서 가져온다. 세션 쿠키와 공용 dev 테스트 계정의 개발자 키 검증은 가드가 담당한다.
+- 역할·기관 소속·리소스 소유권은 API 계약에 따라 추가로 검사한다. 예를 들어 기관 일자리 수정은 로그인 회원의 역할을 확인하고, 해당 회원이 속한 기관의 일자리로 수정 범위를 제한한다.
+
 ### API 문서
 
-- 공용 dev 문서와 예시는 공개된다. 실제 사용자 데이터나 키를 예시에 넣지 않는다. dev 키는 Nginx에서 검사한다. 세션 로그인이 필요한 API는 BE에서 세션과 권한을 검사하고 핸들러에 `@ApiCookieAuth()`를 붙인다.
+- 공용 dev 문서와 예시는 공개된다. 실제 사용자 데이터나 키를 예시에 넣지 않는다. dev 키는 Nginx에서 검사한다.
 
 - HTTP API를 추가하거나 수정하면 같은 PR에서 핸들러에 `@ApiIncludeEndpoint()`를 붙이고 `@ApiOperation`에 용도를 적는다. 성공 응답 데코레이터에 실제 상태 코드, 설명, 본문 스키마와 예시를 명시한다. 본문이 없는 응답은 상태 코드와 설명만 적는다.
 - 경로·쿼리 파라미터, 요청 본문, 인증 조건과 오류 응답은 구현에 맞춰 적는다. DTO나 서비스만 수정해도 외부에 보이는 응답이 달라지면 해당 API 문서와 e2e 테스트를 함께 갱신한다.

@@ -12,6 +12,8 @@
 
 ### Added
 
+- 공통 `SessionAuthGuard`를 통과한 API는 `req.user`에서 로그인 회원 ID와 역할을 읽을 수 있다.
+
 - Swagger에 인증 API 7개와 MySQL 헬스체크의 요청·응답, 가입·로그인 쿠키 사용법을 추가했다.
 
 - 로컬 Swagger UI(`/docs`)에서 `GET /api/health`를 호출할 수 있다. PR에서는 추가·수정한 API의 문서 누락을 검사한다.

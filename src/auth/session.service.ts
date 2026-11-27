@@ -43,12 +43,16 @@ export class SessionService {
     return account ?? null;
   }
 
-  async revoke(sessionId: string | null, apiKey?: string) {
-    if (!sessionId || !(await this.current(sessionId, apiKey)))
-      throw unauthenticated();
+  async revokeForMember(sessionId: string | null, memberId: number) {
+    if (!sessionId) throw unauthenticated();
     const [result] = await this.db
       .delete(sessions)
-      .where(eq(sessions.tokenHash, digest(sessionId)));
+      .where(
+        and(
+          eq(sessions.tokenHash, digest(sessionId)),
+          eq(sessions.memberId, memberId),
+        ),
+      );
     if (!result.affectedRows) throw unauthenticated();
   }
 }
