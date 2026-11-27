@@ -37,6 +37,28 @@ $ pnpm install
 
 ## Compile and run the project
 
+### 로컬에서 Swagger로 API 호출하기
+
+저장소 루트에서 PowerShell로 실행합니다. 헬스체크에는 DB나 API 키가 필요하지 않습니다.
+
+```powershell
+pnpm install --frozen-lockfile
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+pnpm start:dev
+```
+
+1. 브라우저에서 [Swagger UI](http://localhost:4000/docs)를 엽니다. `PORT`를 설정했다면 주소의 포트를 바꿉니다.
+2. `GET /api/health`를 펼치고 **Try it out** → **Execute**를 누릅니다.
+3. **Server response**에서 상태 코드 `200`과 다음 JSON을 확인합니다.
+
+```json
+{ "status": "ok", "service": "jobdam-be" }
+```
+
+`pnpm start:dev`는 로컬 루프백에서 Swagger UI와 명세를 제공합니다. `NODE_ENV=production`이거나 다른 시작 명령으로 실행하면 문서 경로는 등록되지 않습니다.
+
+### 실행 명령
+
 ```bash
 # development
 $ pnpm run start
