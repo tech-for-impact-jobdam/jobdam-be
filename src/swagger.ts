@@ -61,8 +61,40 @@ export function createApiDocument(app: INestApplication, sharedDev = false) {
   return document;
 }
 
+// Swagger UI runs this plugin in the browser. Only the form is filtered;
+// the OpenAPI security requirement is also used by API clients.
+function signupCookieFormPlugin() {
+  interface Schemes {
+    size: number;
+    delete(name: string): Schemes;
+  }
+  return {
+    wrapComponents: {
+      auths:
+        (
+          original: unknown,
+          ui: {
+            React: {
+              createElement: (component: unknown, props: object) => unknown;
+            };
+          },
+        ) =>
+        (props: { definitions: Schemes }) => {
+          const definitions = props.definitions.delete('signupCookie');
+          if (!definitions.size)
+            return '번호 확인 후 브라우저가 가입 쿠키를 자동으로 저장합니다.';
+          return ui.React.createElement(original, { ...props, definitions });
+        },
+    },
+  };
+}
+
 export function setupSwagger(app: INestApplication, sharedDev: boolean) {
   SwaggerModule.setup('docs', app, () => createApiDocument(app, sharedDev), {
-    swaggerOptions: { persistAuthorization: false, validatorUrl: null },
+    swaggerOptions: {
+      persistAuthorization: false,
+      validatorUrl: null,
+      plugins: [signupCookieFormPlugin],
+    },
   });
 }
