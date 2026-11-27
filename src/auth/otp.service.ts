@@ -15,6 +15,7 @@ import {
   smsUnavailable,
 } from './auth-error.js';
 import { type challengeInput } from './auth-input.js';
+import { phoneMode } from './dev-test-phones.js';
 import { SessionService, type AuthTransaction } from './session.service.js';
 import { SmsService } from './sms.service.js';
 import { digest, otpHash, token } from './tokens.js';
@@ -46,9 +47,16 @@ export class OtpService {
     @Inject(SessionService) private readonly sessions: SessionService,
   ) {}
 
-  async challenge(input: ReturnType<typeof challengeInput>, ip: string) {
-    const code = String(randomInt(1_000_000)).padStart(6, '0');
+  async challenge(
+    input: ReturnType<typeof challengeInput>,
+    ip: string,
+    apiKey?: string,
+  ) {
     const { phone } = input;
+    const sendSms = phoneMode(phone, input.role, apiKey) === 'sms';
+    const code = sendSms
+      ? String(randomInt(1_000_000)).padStart(6, '0')
+      : '020718';
     // Commit the reservation before calling the provider. Other instances see it
     // during the request, but a network timeout never holds a DB connection.
     const reservation = await this.db.transaction(
@@ -114,7 +122,7 @@ export class OtpService {
     );
 
     try {
-      await this.sms.send(phone, code);
+      if (sendSms) await this.sms.send(phone, code);
     } catch {
       await this.db
         .update(otp)
@@ -155,7 +163,7 @@ export class OtpService {
     };
   }
 
-  async verify(id: number, code: string) {
+  async verify(id: number, code: string, apiKey?: string) {
     const result = await this.db.transaction(
       async (tx) => {
         const [row] = await tx
@@ -172,6 +180,7 @@ export class OtpService {
           row.attemptCount >= 5
         )
           throw invalidOtp();
+        const mode = phoneMode(row.phone, row.role, apiKey);
         if (
           !timingSafeEqual(
             Buffer.from(row.codeHash),
@@ -193,7 +202,13 @@ export class OtpService {
           .select()
           .from(member)
           .where(eq(member.phone, row.phone));
-        if (!account) {
+        if (mode === 'login' && !account)
+          throw new AuthError(
+            503,
+            'DEV_ACCOUNT_MISSING',
+            'Dev 테스트 계정을 확인해 주세요.',
+          );
+        if (!account || mode === 'preview') {
           const signupToken = token();
           await tx
             .update(otp)

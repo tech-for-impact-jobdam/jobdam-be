@@ -5,18 +5,15 @@ import {
   type OnModuleInit,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { eq, lt, sql } from 'drizzle-orm';
+import { eq, lt } from 'drizzle-orm';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
 import type { MemberRole } from '../db/enums.js';
+import { phoneMode } from './dev-test-phones.js';
+import { createAccount } from './create-account.js';
 import {
-  businessProfile,
-  consentEvent,
   member,
-  organization,
-  orgStaff,
   otpRequestLock,
   phoneVerification as otp,
-  seniorProfile,
   signupReceipt,
 } from '../db/schema.js';
 import {
@@ -27,7 +24,7 @@ import {
 } from './auth-error.js';
 import type { registrationInput } from './auth-input.js';
 import { lockOtpScope } from './otp.service.js';
-import { SessionService, type AuthTransaction } from './session.service.js';
+import { SessionService } from './session.service.js';
 import { digest, openSession, sealSession } from './tokens.js';
 
 type Registration = ReturnType<typeof registrationInput>;
@@ -68,6 +65,7 @@ export class RegistrationService implements OnModuleInit, OnModuleDestroy {
     signupToken: string | null,
     key: string,
     input: Registration,
+    apiKey?: string,
   ) {
     if (!signupToken) throw invalidSignup();
     const proofHash = digest(signupToken);
@@ -90,6 +88,14 @@ export class RegistrationService implements OnModuleInit, OnModuleDestroy {
         if (!proof?.signupExpiresAt || proof.signupExpiresAt <= now)
           throw invalidSignup();
         if (proof.role !== role) throw roleConflict();
+        const mode = phoneMode(proof.phone, role, apiKey);
+        if (mode === 'preview')
+          throw new AuthError(
+            409,
+            'DEV_SIGNUP_PREVIEW',
+            '가입 입력을 확인했습니다. 테스트 계정은 생성하지 않습니다.',
+          );
+        if (mode === 'login') throw invalidSignup();
         if (proof.signupUsedAt) {
           // Session deletion cascades to its receipt, so logout cannot be undone.
           const [receipt] = await tx
@@ -113,32 +119,7 @@ export class RegistrationService implements OnModuleInit, OnModuleDestroy {
           .where(eq(member.phone, proof.phone));
         if (existing)
           throw existing.role === role ? existingAccount() : roleConflict();
-        const [{ id: memberId }] = await tx
-          .insert(member)
-          .values({
-            phone: proof.phone,
-            role,
-            name: input.name,
-            termsAgreedAt: now,
-            privacyAgreedAt: now,
-            marketingAgreedAt: input.marketing ? now : null,
-          })
-          .$returningId();
-        await this.createProfile(tx, role, memberId, proof.phone, input);
-        const purposes = [
-          'TERMS',
-          'PRIVACY',
-          ...(input.marketing ? ['MARKETING' as const] : []),
-        ] as const;
-        await tx.insert(consentEvent).values(
-          purposes.map((purpose) => ({
-            memberId,
-            purpose,
-            granted: true,
-            version: purpose.toLowerCase() + '-v1',
-            createdAt: now,
-          })),
-        );
+        const memberId = await createAccount(tx, role, proof.phone, input, now);
         const sessionId = await this.sessions.issue(tx, memberId);
         await tx
           .update(otp)
@@ -156,53 +137,5 @@ export class RegistrationService implements OnModuleInit, OnModuleDestroy {
       },
       { isolationLevel: 'read committed' },
     );
-  }
-
-  private async createProfile(
-    tx: AuthTransaction,
-    role: MemberRole,
-    memberId: number,
-    phone: string,
-    input: Registration,
-  ) {
-    if (role === 'BUSINESS') {
-      await tx.insert(businessProfile).values({
-        memberId,
-        companyName: input.affiliation!,
-        email: input.email,
-      });
-      return;
-    }
-    if (role === 'ORG_STAFF') {
-      const name = input.affiliation!;
-      await tx
-        .insert(organization)
-        .values({ name })
-        .onDuplicateKeyUpdate({ set: { id: sql`${organization.id}` } });
-      const [org] = await tx
-        .select({ id: organization.id })
-        .from(organization)
-        .where(eq(organization.name, name));
-      await tx
-        .insert(orgStaff)
-        .values({ memberId, organizationId: org.id, email: input.email });
-      return;
-    }
-    const [profile] = await tx
-      .select()
-      .from(seniorProfile)
-      .where(eq(seniorProfile.phone, phone))
-      .for('update');
-    if (!profile) {
-      await tx
-        .insert(seniorProfile)
-        .values({ memberId, phone, name: input.name });
-    } else {
-      if (profile.memberId !== null) throw existingAccount();
-      await tx
-        .update(seniorProfile)
-        .set({ memberId, name: input.name })
-        .where(eq(seniorProfile.id, profile.id));
-    }
   }
 }

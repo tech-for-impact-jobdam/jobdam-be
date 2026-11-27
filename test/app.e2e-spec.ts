@@ -4,6 +4,8 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { createApiDocument } from './../src/swagger.js';
+import type { ResponseObject, SchemaObject } from '@nestjs/swagger';
+import { DatabaseHealth } from '../src/db/database.health.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -47,6 +49,18 @@ describe('AppController (e2e)', () => {
     await app.close();
   });
 
+  it('/api/health/db matches its documented success response', async () => {
+    vi.spyOn(app.get(DatabaseHealth), 'check').mockResolvedValueOnce(undefined);
+    const response = await request(app.getHttpServer())
+      .get('/api/health/db')
+      .expect(200);
+    const documented = createApiDocument(app).paths['/api/health/db'].get!
+      .responses[response.status] as ResponseObject;
+    const schema = documented.content?.['application/json']
+      .schema as SchemaObject;
+    expect(response.body).toEqual(schema.example);
+  });
+
   it('/api/health/db returns 503 without a configured database', async () => {
     // DB_* are read once at boot, so clear them before creating this app.
     for (const key of ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'])
@@ -60,7 +74,11 @@ describe('AppController (e2e)', () => {
       const response = await request(unconfigured.getHttpServer())
         .get('/api/health/db')
         .expect(503);
-      expect(response.body.message).toBe('Database unavailable');
+      const documented = createApiDocument(unconfigured).paths['/api/health/db']
+        .get!.responses[response.status] as ResponseObject;
+      const schema = documented.content?.['application/json']
+        .schema as SchemaObject;
+      expect(response.body).toEqual(schema.example);
     } finally {
       await unconfigured.close();
     }

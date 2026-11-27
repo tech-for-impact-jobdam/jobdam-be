@@ -19,9 +19,10 @@ function requiredText(value: unknown, field: string, max: number) {
 
 export function challengeInput(value: unknown) {
   const { phone, role, authType } = object(value, 'body');
-  if (typeof phone !== 'string' || !/^010-?\d{4}-?\d{4}$/.test(phone))
+  if (typeof phone !== 'string' || !/^\d{3}-?\d{4}-?\d{4}$/.test(phone))
     invalid('phone');
   if (!MEMBER_ROLES.some((r) => r === role)) invalid('role');
+  const normalized = phone.replaceAll('-', '');
   if (
     role === 'SENIOR'
       ? authType !== undefined
@@ -29,7 +30,7 @@ export function challengeInput(value: unknown) {
   )
     invalid('authType');
   return {
-    phone: phone.replaceAll('-', ''),
+    phone: normalized,
     role: role as MemberRole,
     authType: (authType ?? null) as PhoneAuthType | null,
   };

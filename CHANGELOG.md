@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 로컬과 공용 dev에서 010 번호로 실제 문자를 발송한다. 공용 dev의 000 테스트 계정은 인증과 세션 사용 시 검증된 개발자 키가 필요하다.
+
 ### Added
+
+- Swagger에 인증 API 7개와 MySQL 헬스체크의 요청·응답, 가입·로그인 쿠키 사용법을 추가했다.
 
 - 로컬 Swagger UI(`/docs`)에서 `GET /api/health`를 호출할 수 있다. PR에서는 추가·수정한 API의 문서 누락을 검사한다.
 - 공용 dev에서는 Swagger 문서를 공개하고 API 호출에 `X-Dev-Api-Key`를 사용한다. 세션 인증이 필요한 경로는 사용자 쿠키도 함께 사용한다.

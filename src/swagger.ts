@@ -23,8 +23,17 @@ export function createApiDocument(app: INestApplication, sharedDev = false) {
   builder.addCookieAuth('__Host-jobdam_session', {
     type: 'apiKey',
     description:
-      '같은 API 도메인에서 로그인하면 브라우저가 세션 쿠키를 자동으로 보냅니다. 여기에 입력할 필요는 없습니다.',
+      'FE 서버가 로그인 응답의 sessionId로 설정하는 쿠키입니다. 직접 호출 시 curl의 -b 옵션으로 전달할 수 있습니다.',
   });
+  builder.addCookieAuth(
+    '__Host-jobdam_signup',
+    {
+      type: 'apiKey',
+      description:
+        '번호 확인 응답의 signupToken을 담는 가입 전용 쿠키입니다. 직접 호출 시 curl의 -b 옵션으로 전달하세요.',
+    },
+    'signupCookie',
+  );
   const document = SwaggerModule.createDocument(app, builder.build(), {
     onlyIncludeDecoratedEndpoints: true,
   });

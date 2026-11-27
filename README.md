@@ -76,6 +76,33 @@ pnpm start:dev
 
 공용 dev의 Compose에서만 `SWAGGER_ENABLED=true`를 지정합니다. 배포 이미지의 기본 설정에서는 문서 경로가 닫혀 있습니다.
 
+### 로컬·dev 인증 테스트
+
+로컬 BE의 `.env`에 `JOBDAM_DEPLOY_ENV=local`을 설정하고 로컬 DB 준비 후 `pnpm db:migrate`를 실행하세요. 스키마 적용 후 로그인 계정 30개를 준비하고, 다시 실행하면 빠진 계정만 채웁니다. 공용 dev는 `backend`와 `migrate`에 `JOBDAM_DEPLOY_ENV=dev`를 설정합니다.
+
+정상 `010` 번호는 로컬·dev·운영 모두 SOLAPI로 무작위 인증번호를 발송합니다. 로컬에서 실제 문자를 받으려면 SOLAPI 키·시크릿·등록 발신번호를 설정하세요. 아래 `000` 번호는 로컬 BE에서는 바로 사용할 수 있고, 공용 dev에서는 각 요청에 유효한 `X-Dev-Api-Key`가 필요합니다. 키가 없는 배포 FE는 테스트 계정으로 가입 미리보기·로그인·세션 사용을 할 수 없습니다. 운영과 환경 미설정 상태에서도 테스트 번호를 거절합니다.
+
+| 역할 | 로그인 번호 | 가입 화면 테스트 번호 |
+|---|---|---|
+| 시니어 | 000-0000-100X | 000-0000-110X |
+| 기관 | 000-0000-200X | 000-0000-210X |
+| 수요처 | 000-0000-300X | 000-0000-310X |
+
+`AUTH_OTP_KEY`와 `AUTH_REPLAY_KEY`를 설정하고 `pnpm start:dev`로 BE를 시작하세요. 팀원별로 끝자리 X를 0~9 중 하나 골라 사용합니다. 로컬과 dev에서는 위 번호로 발송을 요청한 뒤 인증번호 `020718`을 입력하세요. 실제 문자 발송은 생략하고 만료·재전송 제한은 그대로 적용합니다.
+
+가입 화면 테스트 번호를 확인하면 `REGISTRATION_REQUIRED`와 가입 증명을 받습니다. 정상 가입 본문·쿠키·멱등 키를 제출하면 HTTP 409와 `code: "DEV_SIGNUP_PREVIEW"`가 반환됩니다. FE는 이 코드를 받으면 입력 확인 안내를 표시합니다. 계정·프로필·동의·세션은 생성되지 않습니다.
+
+Swagger UI의 **인증**에서 `POST /v1/auth/otp-challenges`를 실행한 뒤 응답의 `phoneVerificationId`를 `POST /v1/auth/otp-verifications`의 같은 필드에 복사하고 `code`에 문자열 `"020718"`을 입력하세요. 시니어 로그인은 `sessionId`만 반환하고, 기관·수요처 로그인은 `result: "SIGNED_IN"`도 반환합니다.
+
+FE 서버가 응답의 토큰을 쿠키로 설정합니다. Swagger UI에서 번호 확인만 실행한 경우 다음 PowerShell 예시로 세션을 확인할 수 있습니다. 로그인 응답의 값을 입력하면 유효한 세션은 본문 없이 `204`를 반환합니다.
+
+```powershell
+$sessionId = Read-Host '로그인 응답의 sessionId'
+curl.exe -i -b "__Host-jobdam_session=$sessionId" http://localhost:4000/v1/auth/session
+```
+
+가입 요청은 `__Host-jobdam_signup` 쿠키에 번호 확인 응답의 `signupToken`을 담고 `Idempotency-Key` 헤더를 함께 보냅니다. 같은 가입 요청을 재시도할 때는 키와 본문을 그대로 사용하세요.
+
 ### 실행 명령
 
 ```bash

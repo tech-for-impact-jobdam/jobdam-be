@@ -1,12 +1,16 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import type { ResponseObject, SchemaObject } from '@nestjs/swagger';
+import { createApiDocument } from '../src/swagger.js';
+import { eq, like } from 'drizzle-orm';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { SmsService } from '../src/auth/sms.service.js';
 import { DRIZZLE, type Database } from '../src/db/database.tokens.js';
 import type { MemberRole } from '../src/db/enums.js';
+import { seedDevAccounts } from '../src/db/seed-dev-accounts.js';
+import { digest } from '../src/auth/tokens.js';
 import {
   businessProfile,
   consentEvent,
@@ -22,6 +26,7 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
   () => {
     let app: NestExpressApplication;
     let db: Database;
+    let paths: ReturnType<typeof createApiDocument>['paths'];
     const codes = new Map<string, string>();
     const sms = vi.fn(async (phone: string, code: string) => {
       codes.set(phone, code);
@@ -45,6 +50,7 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
       app = module.createNestApplication<NestExpressApplication>();
       app.set('trust proxy', 'loopback');
       await app.init();
+      paths = createApiDocument(app).paths;
       db = app.get(DRIZZLE);
     });
     afterAll(async () => {
@@ -61,6 +67,29 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
         .post('/v1/auth/otp-challenges')
         .set('X-Forwarded-For', clientIp)
         .send({ phone: number, role, authType });
+    }
+    function expectDocumentedPost(path: string, response: request.Response) {
+      const documented = paths[path]?.post?.responses[
+        response.status
+      ] as ResponseObject;
+      const schema = documented.content?.['application/json']
+        ?.schema as SchemaObject;
+      const alternatives = (schema.oneOf ?? [schema]) as SchemaObject[];
+      const matches = alternatives.filter((variant) => {
+        const fields = Object.entries(variant.properties ?? {});
+        return (
+          fields.length === Object.keys(response.body).length &&
+          fields.every(
+            ([key, property]) =>
+              'type' in property &&
+              typeof response.body[key] === property.type &&
+              (!property.enum || property.enum.includes(response.body[key])) &&
+              (!property.pattern ||
+                new RegExp(property.pattern).test(response.body[key])),
+          )
+        );
+      });
+      expect(matches).toHaveLength(1);
     }
     function verify(id: string, code: string) {
       return http()
@@ -99,6 +128,150 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
       expect(
         (await http().delete('/v1/auth/session').expect(401)).body.code,
       ).toBe('UNAUTHENTICATED');
+    });
+
+    it('prepares Dev accounts once and always previews signup without persisting it', async () => {
+      const previous = process.env.JOBDAM_DEPLOY_ENV;
+      vi.stubEnv('JOBDAM_DEPLOY_ENV', 'dev');
+      const apiKey = randomBytes(32).toString('hex');
+      const previousDigest = process.env.DEV_API_KEY_SHA256;
+      vi.stubEnv('DEV_API_KEY_SHA256', digest(apiKey));
+      const smsCalls = sms.mock.calls.length;
+      try {
+        await seedDevAccounts(db);
+        expect(await seedDevAccounts(db)).toBe(0);
+        const accounts = await db
+          .select()
+          .from(member)
+          .where(like(member.phone, '0000000%'));
+        expect(accounts).toHaveLength(30);
+        await send('000-0000-1003').expect(422);
+        await send('000-0000-1003')
+          .set('X-Dev-Api-Key', 'incorrect')
+          .expect(422);
+        await send('000-0000-2003', 'SENIOR')
+          .set('X-Dev-Api-Key', apiKey)
+          .expect(422);
+        for (const [index, [role, path]] of (
+          [
+            ['SENIOR', 'seniors'],
+            ['ORG_STAFF', 'org'],
+            ['BUSINESS', 'business'],
+          ] as const
+        ).entries()) {
+          expect(accounts.filter((a) => a.role === role)).toHaveLength(10);
+          const prefix = `0000000${index + 1}`;
+          const login = await send(
+            prefix + '003',
+            role,
+            role === 'SENIOR' ? undefined : 'LOGIN',
+          )
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(201);
+          expectDocumentedPost('/v1/auth/otp-challenges', login);
+          await verify(login.body.phoneVerificationId, '020718').expect(422);
+          await verify(login.body.phoneVerificationId, '000000')
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(422);
+          const session = await verify(login.body.phoneVerificationId, '020718')
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(200);
+          expectDocumentedPost('/v1/auth/otp-verifications', session);
+          const cookie = '__Host-jobdam_session=' + session.body.sessionId;
+          await http()
+            .get('/v1/auth/session')
+            .set('Cookie', cookie)
+            .expect(401);
+          await http()
+            .delete('/v1/auth/session')
+            .set('Cookie', cookie)
+            .expect(401);
+          await http()
+            .get('/v1/auth/session')
+            .set('Cookie', cookie)
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(204);
+          await http()
+            .delete('/v1/auth/session')
+            .set('Cookie', cookie)
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(204);
+
+          const number = prefix + '103';
+          const preview = await send(
+            number,
+            role,
+            role === 'SENIOR' ? undefined : 'SIGNUP',
+          )
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(201);
+          const proof = await verify(preview.body.phoneVerificationId, '020718')
+            .set('X-Dev-Api-Key', apiKey)
+            .expect(200);
+          expect(proof.body.result).toBe('REGISTRATION_REQUIRED');
+          expectDocumentedPost('/v1/auth/otp-verifications', proof);
+          const input =
+            role === 'SENIOR'
+              ? { name: '테스트', consents }
+              : {
+                  [role === 'ORG_STAFF' ? 'organizationName' : 'companyName']:
+                    '테스트',
+                  contactName: '담당자',
+                  consents,
+                };
+          await register(path, proof.body.signupToken, randomUUID(), {}).expect(
+            422,
+          );
+          const requestKey = randomUUID();
+          await register(
+            path,
+            proof.body.signupToken,
+            requestKey,
+            input,
+          ).expect(422);
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const response = await register(
+              path,
+              proof.body.signupToken,
+              requestKey,
+              input,
+            )
+              .set('X-Dev-Api-Key', apiKey)
+              .expect(409);
+            expect(response.body.code).toBe('DEV_SIGNUP_PREVIEW');
+            expectDocumentedPost(
+              '/v1/' + path + '/auth/registrations',
+              response,
+            );
+            expect(response.body.sessionId).toBeUndefined();
+          }
+          expect(
+            await db.select().from(member).where(eq(member.phone, number)),
+          ).toHaveLength(0);
+        }
+        expect(sms.mock.calls.length).toBe(smsCalls);
+        const realPhone = phone();
+        const challenge = await send(realPhone).expect(201);
+        const smsCode = codes.get(realPhone)!;
+        expect(smsCode).toMatch(/^\d{6}$/);
+        const proof = await verify(
+          challenge.body.phoneVerificationId,
+          smsCode,
+        ).expect(200);
+        const realSession = await register(
+          'seniors',
+          proof.body.signupToken,
+          randomUUID(),
+          { name: '테스트', consents },
+        ).expect(201);
+        await http()
+          .get('/v1/auth/session')
+          .set('Cookie', '__Host-jobdam_session=' + realSession.body.sessionId)
+          .expect(204);
+      } finally {
+        vi.stubEnv('JOBDAM_DEPLOY_ENV', previous);
+        vi.stubEnv('DEV_API_KEY_SHA256', previousDigest);
+      }
     });
 
     it('preserves a valid challenge on delivery failure and invalidates it only after successful resend', async () => {
@@ -235,6 +408,7 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
       expect(first.body).toEqual({
         sessionId: expect.stringMatching(/^[\w-]{43}$/),
       });
+      expectDocumentedPost('/v1/seniors/auth/registrations', first);
       expect(retry.body).toEqual(first.body);
       await register('seniors', signupToken, key, {
         ...body,
@@ -260,7 +434,17 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
         .set('Cookie', cookie)
         .expect(204)
         .expect('Cache-Control', 'no-store');
-      await http().delete('/v1/auth/session').set('Cookie', cookie).expect(204);
+      await http()
+        .delete('/v1/auth/session')
+        .set('Cookie', cookie)
+        .expect(204)
+        .expect('');
+      for (const method of ['get', 'delete'] as const) {
+        const operation = paths['/v1/auth/session'][method]!;
+        expect(operation.security).toEqual([{ cookie: [] }]);
+        expect(operation.responses['204']).toBeDefined();
+        expect(operation.responses['204']).not.toHaveProperty('content');
+      }
       await http()
         .get('/v1/auth/session')
         .set('Cookie', cookie)
@@ -303,6 +487,7 @@ describe.skipIf(process.env.AUTH_MYSQL_TEST !== '1')(
         body,
       ).expect(201);
       expect(created.body).toEqual({ sessionId: expect.any(String) });
+      expectDocumentedPost('/v1/' + path + '/auth/registrations', created);
       const [account] = await db
         .select()
         .from(member)

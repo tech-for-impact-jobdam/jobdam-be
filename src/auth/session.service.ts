@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, notLike } from 'drizzle-orm';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
 import { member, sessions } from '../db/schema.js';
 import { unauthenticated } from './auth-error.js';
+import { canUseTestAccounts } from './dev-test-phones.js';
 import { digest, token } from './tokens.js';
 
 export type AuthTransaction = Parameters<
@@ -25,18 +26,26 @@ export class SessionService {
     return sessionId;
   }
 
-  async current(sessionId: string | null) {
+  async current(sessionId: string | null, apiKey?: string) {
     if (!sessionId) return null;
     const [account] = await this.db
       .select({ memberId: member.id, role: member.role })
       .from(sessions)
       .innerJoin(member, eq(sessions.memberId, member.id))
-      .where(eq(sessions.tokenHash, digest(sessionId)));
+      .where(
+        and(
+          eq(sessions.tokenHash, digest(sessionId)),
+          canUseTestAccounts(apiKey)
+            ? undefined
+            : notLike(member.phone, '000%'),
+        ),
+      );
     return account ?? null;
   }
 
-  async revoke(sessionId: string | null) {
-    if (!sessionId) throw unauthenticated();
+  async revoke(sessionId: string | null, apiKey?: string) {
+    if (!sessionId || !(await this.current(sessionId, apiKey)))
+      throw unauthenticated();
     const [result] = await this.db
       .delete(sessions)
       .where(eq(sessions.tokenHash, digest(sessionId)));
