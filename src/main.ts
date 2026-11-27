@@ -1,6 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
-import { setupLocalSwagger } from './swagger.js';
+import { setupSwagger } from './swagger.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -9,8 +9,9 @@ async function bootstrap() {
   const localDocs =
     process.env.npm_lifecycle_event === 'start:dev' &&
     process.env.NODE_ENV !== 'production';
-  if (localDocs) {
-    setupLocalSwagger(app);
+  const devDocs = process.env.SWAGGER_ENABLED === 'true';
+  if (localDocs || devDocs) {
+    setupSwagger(app, devDocs);
   }
   await app.listen(
     process.env.PORT ?? 4000,
