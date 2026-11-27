@@ -6,6 +6,9 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
   });
+  // Run onApplicationShutdown (e.g. closing the MySQL pool) on SIGTERM/SIGINT,
+  // such as `docker stop` on Dev, not only on app.close().
+  app.enableShutdownHooks();
   const localDocs =
     process.env.npm_lifecycle_event === 'start:dev' &&
     process.env.NODE_ENV !== 'production';

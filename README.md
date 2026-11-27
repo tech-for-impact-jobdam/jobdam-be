@@ -29,7 +29,16 @@
 
 recommendation 연결과 로컬 환경변수는 [recommendation 안내](docs/recommendation.md)를 참고하세요. `GET /api/health/recommendation`으로 BE → recommendation 통신을 확인합니다.
 
-로컬 MySQL만 실행하려면 [로컬 DB 안내](docs/local-mysql.md)를 참고하세요. 스키마·ORM·앱 계정은 아직 포함하지 않으며 공용 Dev DB에는 영향을 주지 않습니다.
+DB는 MySQL 8.0 + Drizzle ORM입니다. 로컬 설정은 [로컬 DB 안내](docs/local-mysql.md), 도구·계정·마이그레이션 규칙은 [DB 결정 기록](docs/database.md)을 참고하세요. 로컬 작업은 공용 Dev DB에 영향을 주지 않습니다.
+
+```powershell
+./scripts/setup-local-mysql.ps1   # 최초 1회
+pnpm db:up
+./scripts/setup-local-db.ps1      # 앱 DB·계정·.env DB 변수
+pnpm db:migrate
+pnpm start:dev
+Invoke-RestMethod http://localhost:4000/api/health/db
+```
 
 ```bash
 $ pnpm install

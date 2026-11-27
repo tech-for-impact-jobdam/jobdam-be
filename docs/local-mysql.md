@@ -2,7 +2,22 @@
 
 BE 저장소의 `compose.local.yaml`은 개발자 PC에 MySQL 서버 하나만 실행한다. 공용 Dev와 같은 MySQL `8.0.46`, InnoDB, utf8mb4, `utf8mb4_unicode_ci`를 사용한다.
 
-업무용 DB·테이블·앱 계정·ORM·마이그레이션은 만들지 않는다. MySQL 자체 시스템 DB만 초기화한다. NestJS도 자동 실행하거나 DB에 연결하지 않는다.
+Compose는 MySQL 서버만 띄운다. 앱 DB(`jobdam`)·계정은 `scripts/setup-local-db.ps1`이, 테이블과 기준 데이터는 Drizzle 마이그레이션(`pnpm db:migrate`: 빌드 후 `dist/db/migrate.js` 실행, Dev 이미지와 같은 코드)이 만든다. NestJS는 Compose에 포함되지 않으며 PC에서 따로 실행한다. 도구 선택·계정 권한·마이그레이션 규칙은 [DB 결정 기록](database.md)을 따른다.
+
+## 전체 실행 순서
+
+```powershell
+./scripts/setup-local-mysql.ps1   # 최초 1회: .env.mysql.local (포트, root 비밀번호)
+pnpm db:up
+./scripts/setup-local-db.ps1      # jobdam DB, jobdam_app·jobdam_migrator 계정, .env DB 변수
+pnpm db:migrate                   # 테이블 22개 + 기준 데이터
+pnpm start:dev
+Invoke-RestMethod http://localhost:4000/api/health/db
+```
+
+`setup-local-db.ps1`은 몇 번 실행해도 된다. 계정 비밀번호는 `.env.mysql.local`의 `LOCAL_MYSQL_APP_PASSWORD`, `LOCAL_MYSQL_MIGRATOR_PASSWORD`에 한 번 생성한 뒤 재사용하고 콘솔에 출력하지 않는다. BE `.env`에는 없거나 비어 있는 `DB_*` 변수만 채우고 기존 값은 바꾸지 않는다. `pnpm db:setup`으로도 실행할 수 있다.
+
+DB 없이도 `pnpm start:dev`, `/api/health`, `/api/health/recommendation`은 그대로 동작한다. 이때 `/api/health/db`만 503을 반환한다.
 
 ## 처음 실행할 때
 
@@ -30,9 +45,10 @@ docker compose --env-file .env.mysql.local -f compose.local.yaml up -d --wait --
 |---|---|
 | 호스트 | `127.0.0.1` |
 | 호스트 포트 | `3307`, `.env.mysql.local`에서 변경 가능 |
-| 사용자 | `root`, 현재는 로컬 관리·확인용 |
-| 비밀번호 | `.env.mysql.local`의 `LOCAL_MYSQL_ROOT_PASSWORD` |
-| 기본 DB 이름 | 아직 없음. 접속 도구에서 비워 둔다 |
+| 앱 DB 이름 | `jobdam` (utf8mb4, `utf8mb4_unicode_ci`) |
+| 앱 계정 | `jobdam_app`: `jobdam.*`에 SELECT/INSERT/UPDATE/DELETE. 비밀번호는 `LOCAL_MYSQL_APP_PASSWORD` |
+| 마이그레이션 계정 | `jobdam_migrator`: `jobdam.*` 전체 권한(DDL). 비밀번호는 `LOCAL_MYSQL_MIGRATOR_PASSWORD` |
+| 관리자 | `root`: 로컬 관리·확인용. 비밀번호는 `LOCAL_MYSQL_ROOT_PASSWORD` |
 | 컨테이너 내부 포트 | `3306` |
 
 3306에서 이미 실행 중인 MySQL과 충돌할 가능성을 줄이기 위해 호스트 포트를 3307로 정했다. PC의 루프백 주소에만 연결하므로 다른 PC에서 이 포트로 접근하도록 열지 않는다. 로컬 접속 도구에서 root 로그인을 허용하지만 공용 Dev의 관리자 계정 설정과는 별개다.
@@ -43,7 +59,7 @@ docker compose --env-file .env.mysql.local -f compose.local.yaml up -d --wait --
 docker compose --env-file .env.mysql.local -f compose.local.yaml exec mysql mysql -u root -p
 ```
 
-접속 후 서버 설정만 확인하는 SQL이다. 테이블은 만들지 않는다.
+접속 후 서버 설정을 확인하는 SQL이다.
 
 ```sql
 SELECT VERSION(), @@default_storage_engine, @@character_set_server, @@collation_server;
@@ -76,4 +92,15 @@ pnpm db:up
 
 두 환경은 데이터와 비밀번호를 공유하지 않는다. 로컬 Compose를 수정하거나 실행해도 Dev 설정에 자동 반영되지 않는다. 이 파일은 로컬 개발용이므로 Dev EC2에서 실행하지 않는다.
 
-ORM과 DB 명세를 정한 뒤에는 BE 팀이 앱 DB·계정과 마이그레이션을 추가한다. 그때 NestJS의 연결 설정도 함께 작성한다. 지금의 더미 `/api/health` 응답은 DB 연결 여부를 검사하지 않는다.
+`/api/health`는 Dev 배포 검사용이라 DB 연결 여부를 검사하지 않는다. DB 연결은 `/api/health/db`로 확인한다. Dev에 앱 DB·계정과 마이그레이션을 반영하는 절차는 [DB 결정 기록](database.md#7-dev-적용-시-할-일)에 정리했다.
+
+## 처음부터 다시 만들기 (로컬)
+
+로컬 `jobdam` DB만 지우고 다시 적용한다. 볼륨은 그대로 둔다.
+
+```powershell
+docker compose --env-file .env.mysql.local -f compose.local.yaml exec mysql mysql -u root -p -e "DROP DATABASE jobdam"
+./scripts/setup-local-db.ps1
+pnpm db:migrate                   # Migrations applied: 2
+pnpm db:migrate                   # 다시 실행하면 Migrations applied: 0
+```

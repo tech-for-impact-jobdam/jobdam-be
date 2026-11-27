@@ -47,6 +47,41 @@ describe('AppController (e2e)', () => {
     await app.close();
   });
 
+  it('/api/health/db returns its documented 503 without a configured database', async () => {
+    // DB_* are read once at boot, so clear them before creating this app.
+    for (const key of [
+      'DB_HOST',
+      'DB_NAME',
+      'DB_USER',
+      'DB_PASSWORD',
+      'DB_PASSWORD_FILE',
+    ])
+      vi.stubEnv(key, '');
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    const unconfigured = moduleFixture.createNestApplication();
+    await unconfigured.init();
+    try {
+      const response = await request(unconfigured.getHttpServer())
+        .get('/api/health/db')
+        .expect(503);
+      expect(response.body.message).toBe('Database unavailable');
+      const failure =
+        createApiDocument(unconfigured).paths['/api/health/db']?.get
+          ?.responses?.[response.status];
+      const schema =
+        failure &&
+        'content' in failure &&
+        failure.content?.[response.type]?.schema;
+      expect(schema && 'example' in schema && schema.example).toEqual(
+        response.body,
+      );
+    } finally {
+      await unconfigured.close();
+    }
+  });
+
   it('/api/health/recommendation checks the upstream and returns a minimal result', async () => {
     vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
     vi.stubEnv('RECOMMENDATION_API_KEY', '');
