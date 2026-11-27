@@ -66,6 +66,18 @@ pnpm start:dev
 
 `pnpm start:dev`는 로컬 루프백에서 키 없이 Swagger를 사용할 수 있습니다.
 
+### 기관 문의를 Swagger에서 확인하기
+
+로컬 DB 설정을 마친 뒤 PowerShell에서 `$env:JOBDAM_DEPLOY_ENV='local'`, `pnpm db:migrate`, `pnpm start:dev`를 차례로 실행하세요. 시드는 슬롯마다 일반 문의 1건과 지정 문의 3건을 만듭니다. 이미 만든 문의의 상태와 메모는 보존합니다.
+
+1. `POST /v1/auth/otp-challenges`에 역할 `ORG_STAFF`, `authType: "LOGIN"`, 기관 번호 `00000002000`을 보냅니다. 응답의 `phoneVerificationId`와 테스트 코드 `020718`로 `POST /v1/auth/otp-verifications`를 호출합니다. 팀원의 배정 슬롯이 1~9라면 전화번호 마지막 숫자를 바꾸세요.
+2. `GET /v1/org/inquiries?limit=100`에서 `items[].id`를 고릅니다. 새 DB의 한 기관에는 전체 13건(일반 10건, 지정 3건)이 보입니다. 신규는 11건이고 그중 1건은 이미 읽은 지정 문의입니다.
+3. 상세에서 `organizationId: null`이고 본인 슬롯인 일반 문의의 ID를 확인합니다. `PUT /v1/org/inquiries/{inquiryId}/read` 후 다른 기관 계정으로 같은 요청을 보내면 둘 다 204입니다. 두 상세의 `readAt`과 `readBy`는 같고 상태는 `RECEIVED`입니다. 첫 번째 기관의 지정 문의 ID는 두 번째 기관에서 404입니다.
+4. 본인 슬롯 문의에 `PATCH`로 `{"memo":"오후 회신"}`을 보내고 `{"memo":null}`로 지워 보세요. `POST /v1/org/inquiries/{inquiryId}/transitions`에서 `{"status":"IN_PROGRESS"}`를 보낸 다음 `{"status":"COMPLETED"}`를 보낼 수 있습니다.
+5. `GET /v1/org/inquiries?status=DONE&limit=1`에서 `nextCursor`를 다음 요청에 넣습니다. 각 행과 상세에는 `COMPLETED` 또는 `CLOSED`가 표시됩니다. 완료 탭 건수는 `counts.completed + counts.closed`입니다.
+
+DB E2E는 마이그레이션을 적용한 별도 MySQL DB `jobdam_org_inquiries_qa`에서 `$env:ORG_INQUIRIES_MYSQL_TEST='1'`을 설정한 뒤 `pnpm run test:e2e`로 실행합니다.
+
 ### 공용 dev에서 Swagger로 API 호출하기
 
 1. [dev Swagger UI](https://jobdam-api-dev.duckdns.org/docs)를 엽니다. 문서와 예시는 로그인 없이 볼 수 있습니다.
