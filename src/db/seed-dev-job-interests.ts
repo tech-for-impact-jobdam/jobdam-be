@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import type { AuthTransaction } from '../auth/session.service.js';
 import { devLoginPhone } from '../auth/dev-test-phones.js';
 import { lockOtpScope } from '../auth/otp.service.js';
 import type { Database } from './database.tokens.js';
@@ -21,6 +22,44 @@ const statuses = [
   'ACCEPTED',
   'ACCEPTED',
 ] as const;
+
+// 기관 인력풀과 겹치는 슬롯 0의 네 번호만 별도 대역으로 옮긴다.
+function fixturePhone(slot: number, index: number) {
+  return slot === 0 && index < 4
+    ? `0009100000${index}`
+    : `0009000${slot}00${index}`;
+}
+
+async function moveLegacyPhones(tx: AuthTransaction, anchorId: number) {
+  // 다섯 번째 번호는 이전 시드에도 고유하다. 같은 일자리에 배정된 기존 프로필의 ID를 보존한다.
+  const anchorJobs = tx
+    .select({ id: jobAssignment.jobId })
+    .from(jobAssignment)
+    .where(eq(jobAssignment.seniorProfileId, anchorId));
+  const assigned = tx
+    .select({ id: jobAssignment.seniorProfileId })
+    .from(jobAssignment)
+    .where(inArray(jobAssignment.jobId, anchorJobs));
+  for (let index = 0; index < 4; index++) {
+    const phone = fixturePhone(0, index);
+    const [moved] = await tx
+      .select({ id: seniorProfile.id })
+      .from(seniorProfile)
+      .where(eq(seniorProfile.phone, phone));
+    if (moved) continue;
+    await tx
+      .update(seniorProfile)
+      .set({ phone })
+      .where(
+        and(
+          eq(seniorProfile.phone, `0009000000${index}`),
+          isNull(seniorProfile.memberId),
+          inArray(seniorProfile.id, assigned),
+        ),
+      );
+  }
+}
+
 export async function seedDevJobInterests(db: Database) {
   return db.transaction(
     async (tx) => {
@@ -43,12 +82,16 @@ export async function seedDevJobInterests(db: Database) {
       for (let slot = 0; slot < 10; slot++) {
         // 로그인·가입용 번호 범위 밖의 고정 배정 프로필로 최초 생성 여부를 판별한다.
         // 일자리명 변경, 모집 종료, 관심 해제 이후에도 시드를 다시 적용하지 않는다.
-        const fixturePhone = (index: number) => `0009000${slot}00${index}`;
         const [existing] = await tx
           .select({ id: seniorProfile.id })
           .from(seniorProfile)
-          .where(eq(seniorProfile.phone, fixturePhone(0)));
-        if (existing) continue;
+          .where(
+            eq(seniorProfile.phone, fixturePhone(slot, slot === 0 ? 4 : 0)),
+          );
+        if (existing) {
+          if (slot === 0) await moveLegacyPhones(tx, existing.id);
+          continue;
+        }
         const [staff] = await tx
           .select({ id: orgStaff.id, organizationId: orgStaff.organizationId })
           .from(orgStaff)
@@ -95,7 +138,7 @@ export async function seedDevJobInterests(db: Database) {
             .insert(seniorProfile)
             .values({
               organizationId: staff.organizationId,
-              phone: fixturePhone(index),
+              phone: fixturePhone(slot, index),
               name: `예시 배정 ${slot}-${index}`,
             })
             .$returningId();

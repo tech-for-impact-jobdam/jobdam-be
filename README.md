@@ -108,6 +108,21 @@ Swagger UI의 **인증**에서 `POST /v1/auth/otp-challenges`를 실행한 뒤 �
 
 ### 실행 명령
 
+기관 인력풀을 확인할 때는 로컬 DB를 설정한 뒤 PowerShell에서 다음 명령을 실행하세요.
+
+```powershell
+$env:JOBDAM_DEPLOY_ENV = 'local'
+pnpm db:migrate
+pnpm start:dev
+```
+
+기관 로그인 번호는 `000-0000-200X`입니다. 팀원별 슬롯마다 시연 시니어 4명이 생깁니다. 재실행하면 이미 생성한 시니어와 선발 상태는 그대로 유지됩니다.
+
+1. Swagger에서 기관 계정으로 로그인하고 `GET /v1/org/me`로 클럽을 확인하세요.
+2. `GET /v1/org/seniors`에 `q=한봄결`을 보내면 이름이, `q=방문객 안내`를 보내면 문가람의 경력이 일치합니다. 문가람의 유형은 `TYPE_2`, 서하늘은 미분류입니다.
+3. 목록의 `seniorId`로 상세 `ADMIN` 탭을 조회하고 `PATCH /v1/org/seniors/{seniorId}/selection`에 `{"applicationStatus":"SELECTED"}`를 보내세요. 다른 슬롯으로 로그인해서 같은 ID로 조회하거나 수정하면 `404`입니다.
+4. `GET /v1/org/dashboard`에서 같은 기관의 모집 중 일자리와 접수된 문의를 확인하세요. 문의를 열어 읽어도 상태가 `RECEIVED`라면 신규 건수는 유지됩니다.
+
 ```bash
 # development
 $ pnpm run start
