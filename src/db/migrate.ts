@@ -81,7 +81,7 @@ async function run(): Promise<number> {
       await seedDevInquiries(db);
       await seedDevJobInterests(db);
       await seedOrgSeniors(db);
-      if (process.env.SEED_DEV_SENIOR_OFFERS === '1') await seedDevOffers(db);
+      await seedDevOffers(db);
       console.log(`Dev login accounts created: ${created}`);
     }
     return (await countApplied(connection)) - before;

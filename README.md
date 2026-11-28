@@ -112,11 +112,10 @@ Swagger UI의 **인증**에서 `POST /v1/auth/otp-challenges`를 실행한 뒤 �
 
 ### 시니어 홈과 제안 응답 시연
 
-로컬 DB와 OTP 키를 설정한 뒤 PowerShell에서 실행하세요. 전용 시드는 로컬·dev에서만 동작하며 아래 번호의 초기 프로필에 샘플을 연결합니다.
+로컬과 공용 dev에서는 마이그레이션을 실행할 때 아래 테스트 계정의 초기 프로필에 제안 샘플이 자동으로 연결됩니다. 로컬에서는 DB와 OTP 키를 설정한 뒤 PowerShell에서 실행하세요.
 
 ```powershell
 $env:JOBDAM_DEPLOY_ENV = 'local'
-$env:SEED_DEV_SENIOR_OFFERS = '1'
 pnpm db:migrate
 pnpm start:dev
 ```
