@@ -115,6 +115,22 @@ export const JOB_ASSIGNMENT_STATUSES = [
 export type JobAssignmentStatus = (typeof JOB_ASSIGNMENT_STATUSES)[number];
 
 /**
+ * job_assignment.reject_reason (시니어 거절 사유, 드롭다운 선택값을 그대로 저장)
+ * - WORK_CONTENT: 업무 내용 / COMMUTE: 통근 / SCHEDULE: 근무 일정
+ * - PERFORMANCE: 업무 수행 부담 / NO_LONGER_WILLING: 더 이상 참여 의사 없음
+ * - OTHER: 기타 (상세 내용은 reject_reason_note)
+ */
+export const ASSIGNMENT_REJECT_REASONS = [
+  'WORK_CONTENT',
+  'COMMUTE',
+  'SCHEDULE',
+  'PERFORMANCE',
+  'NO_LONGER_WILLING',
+  'OTHER',
+] as const;
+export type AssignmentRejectReason = (typeof ASSIGNMENT_REJECT_REASONS)[number];
+
+/**
  * 일자리 정원을 차지하는 "진행 중 배정" 상태.
  * 남은 정원 = job.capacity - job.occupied_count
  *           - COUNT(job_assignment WHERE job_id = ? AND status IN 아래 값)

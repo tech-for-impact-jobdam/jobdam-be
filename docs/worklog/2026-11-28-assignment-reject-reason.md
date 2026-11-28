@@ -1,0 +1,3 @@
+- 중개 거절 사유를 드롭다운 코드 6종(`ASSIGNMENT_REJECT_REASONS`)으로 저장하도록 `reject_reason`을 바꾸고, 기타 입력용 `reject_reason_note`를 추가했다(`0007`).
+- 로컬 Docker가 꺼져 있어 마이그레이션을 실제 MySQL에 적용해 보지 못했다. 빌드·유닛 테스트·스냅샷 드리프트 검사만 통과 확인.
+- 거절 API 구현 시 `OTHER`일 때 note 필수 여부를 정하고 입력 검증에 반영한다.
