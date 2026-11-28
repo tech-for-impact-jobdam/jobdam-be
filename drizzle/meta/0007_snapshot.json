@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "dd79cbaf-b4c6-42b9-a13e-8d21fb07d98d",
+  "id": "5d814ab3-a10a-4058-91a6-9ba8c70ce45f",
   "prevId": "20d4ebaa-3b76-429e-acdf-73c4178a70f6",
   "tables": {
     "business_inquiry": {
@@ -771,6 +771,13 @@
         },
         "reject_reason": {
           "name": "reject_reason",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reject_reason_note": {
+          "name": "reject_reason_note",
           "type": "varchar(255)",
           "primaryKey": false,
           "notNull": false,
@@ -911,6 +918,10 @@
         "ck_job_assignment_status": {
           "name": "ck_job_assignment_status",
           "value": "status IN ('DRAFT','PENDING_APPROVAL','PROPOSED','ACCEPTED','REJECTED','CANCELED')"
+        },
+        "ck_job_assignment_reject_reason": {
+          "name": "ck_job_assignment_reject_reason",
+          "value": "reject_reason IN ('WORK_CONTENT','COMMUTE','SCHEDULE','PERFORMANCE','NO_LONGER_WILLING','OTHER')"
         }
       }
     },
@@ -1523,117 +1534,6 @@
           "value": "role IN ('SENIOR','ORG_STAFF','BUSINESS')"
         }
       }
-    },
-    "offer_response_receipt": {
-      "name": "offer_response_receipt",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "senior_profile_id": {
-          "name": "senior_profile_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "offer_id": {
-          "name": "offer_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "key_hash": {
-          "name": "key_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "body_hash": {
-          "name": "body_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "result": {
-          "name": "result",
-          "type": "json",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "datetime",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "CURRENT_TIMESTAMP"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "datetime",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "onUpdate": true,
-          "default": "CURRENT_TIMESTAMP"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "offer_response_receipt_senior_profile_id_senior_profile_id_fk": {
-          "name": "offer_response_receipt_senior_profile_id_senior_profile_id_fk",
-          "tableFrom": "offer_response_receipt",
-          "tableTo": "senior_profile",
-          "columnsFrom": [
-            "senior_profile_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "offer_response_receipt_offer_id_job_assignment_id_fk": {
-          "name": "offer_response_receipt_offer_id_job_assignment_id_fk",
-          "tableFrom": "offer_response_receipt",
-          "tableTo": "job_assignment",
-          "columnsFrom": [
-            "offer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "offer_response_receipt_id": {
-          "name": "offer_response_receipt_id",
-          "columns": [
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "uk_offer_response_key": {
-          "name": "uk_offer_response_key",
-          "columns": [
-            "senior_profile_id",
-            "key_hash"
-          ]
-        }
-      },
-      "checkConstraint": {}
     },
     "org_staff": {
       "name": "org_staff",

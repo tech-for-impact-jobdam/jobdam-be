@@ -162,5 +162,6 @@ infra 레포(`jobdam-infra`)에서 진행한다. 여기에는 BE 입장에서 �
 | `0000_init` | 테이블 22개 (jobdam_schema.sql 기준) |
 | `0001_reference_data` | 프로필 문항·하위 항목·보기·근무지역 기준 데이터 |
 | `0002_assignment_status_and_profile_changes` | `job_assignment.status`를 6개(DRAFT, PENDING_APPROVAL, PROPOSED, ACCEPTED, REJECTED, CANCELED)로 확장, `proposed_at` NULL 허용 · `phone_verification`에 `role`(SENIOR/ORG_STAFF/BUSINESS), `auth_type`(LOGIN/SIGNUP) 추가 · `senior_profile.senior_selection`(선발 점수, INT, 기관 입력) 추가 · `business_profile.approval_status` 삭제 · `profile_field.is_initial` 삭제 · 통근 어려움 문항을 예/아니오로 변경 |
+| `0007_assignment_reject_reason` | `job_assignment.reject_reason`을 거절 사유 코드(WORK_CONTENT, COMMUTE, SCHEDULE, PERFORMANCE, NO_LONGER_WILLING, OTHER, VARCHAR(30) + CHECK)로 변경 · 기타 사유 직접 입력용 `reject_reason_note`(VARCHAR(255)) 추가 · 기존 자유 입력 값은 `OTHER` + note로 이관 |
 
 일자리 남은 정원은 `capacity - occupied_count - 진행 중 배정 수`로 계산한다. 진행 중 배정은 `job_assignment.status`가 `PENDING_APPROVAL`, `PROPOSED`, `ACCEPTED`인 행이다(`src/db/enums.ts`의 `CAPACITY_HOLDING_ASSIGNMENT_STATUSES`). 시니어당 진행 중 제안 1건 제한(`active_senior_id`)은 이전과 같이 `PROPOSED`, `ACCEPTED`만 대상이다.

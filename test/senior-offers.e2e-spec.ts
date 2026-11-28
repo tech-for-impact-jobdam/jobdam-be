@@ -257,12 +257,44 @@ describe.skipIf(process.env.SENIOR_OFFERS_MYSQL_TEST !== '1')(
       expect((await get(base + id, a.cookie)).body.rejectReason).toBe(
         reject.rejectReason,
       );
+      const [saved] = await db
+        .select({ code: offers.rejectReason, note: offers.rejectReasonNote })
+        .from(offers)
+        .where(eq(offers.id, id));
+      expect(saved).toEqual({ code: 'OTHER', note: reject.rejectReason });
       expect(await seats()).toBe(before + 1);
       const next = await fixture(a.id);
       expect(
         (await put(id, a.cookie, 'reject', reject).expect(200)).body,
       ).toEqual(result.body);
       expect((await get(home, a.cookie)).body.offer.id).toBe(String(next));
+    });
+    it.each([
+      'WORK_CONTENT',
+      'COMMUTE',
+      'SCHEDULE',
+      'PERFORMANCE',
+      'NO_LONGER_WILLING',
+      'OTHER',
+    ])('선택한 거절 코드 %s를 저장하고 같은 값으로 조회한다', async (code) => {
+      const a = await persona(),
+        id = await fixture(a.id);
+      const payload = { decision: 'REJECT', rejectReason: code };
+      const first = await put(id, a.cookie, 'code', payload).expect(200);
+      expect(
+        (await put(id, a.cookie, 'code', payload).expect(200)).body,
+      ).toEqual(first.body);
+      expect(
+        (await put(id, a.cookie, 'code', reject).expect(409)).body.code,
+      ).toBe('IDEMPOTENCY_KEY_CONFLICT');
+      const detail = await get(base + id, a.cookie).expect(200);
+      documented(base + '{offerId}', 'get', detail);
+      expect(detail.body.rejectReason).toBe(code);
+      const [saved] = await db
+        .select({ code: offers.rejectReason, note: offers.rejectReasonNote })
+        .from(offers)
+        .where(eq(offers.id, id));
+      expect(saved).toEqual({ code, note: null });
     });
     it('수락과 거절이 경합해도 제안과 프로필에 같은 승자를 기록한다', async () => {
       const a = await persona(),

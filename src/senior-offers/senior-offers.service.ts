@@ -118,6 +118,7 @@ export class SeniorOffersService {
         respondedAt: offer.respondedAt,
         proposalNote: offer.proposalNote,
         rejectReason: offer.rejectReason,
+        rejectReasonNote: offer.rejectReasonNote,
         jobSnapshot: offer.jobSnapshot,
       })
       .from(offer)
@@ -130,8 +131,13 @@ export class SeniorOffersService {
         ),
       );
     if (!row) throw missingOffer();
+    const { rejectReasonNote, ...detail } = row;
     return {
-      ...row,
+      ...detail,
+      rejectReason:
+        row.rejectReason === 'OTHER'
+          ? (rejectReasonNote ?? row.rejectReason)
+          : row.rejectReason,
       id: String(row.id),
       jobId: String(row.jobId),
       jobSnapshot: snapshot(row.jobSnapshot, row.jobId),
@@ -194,7 +200,12 @@ export class SeniorOffersService {
         const respondedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
         await tx
           .update(offer)
-          .set({ status, respondedAt, rejectReason: input.reason })
+          .set({
+            status,
+            respondedAt,
+            rejectReason: input.reason,
+            rejectReasonNote: input.reasonNote,
+          })
           .where(and(scope, eq(offer.status, 'PROPOSED')));
         await tx
           .update(senior)

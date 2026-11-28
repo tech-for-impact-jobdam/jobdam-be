@@ -1,5 +1,9 @@
 import { AuthError } from '../auth/auth-error.js';
 import { digest } from '../auth/tokens.js';
+import {
+  ASSIGNMENT_REJECT_REASONS,
+  type AssignmentRejectReason,
+} from '../db/enums.js';
 
 export const missingOffer = () =>
   new AuthError(404, 'NOT_FOUND', '제안을 찾을 수 없습니다.');
@@ -24,17 +28,22 @@ export function responseInput(key: string | undefined, body: unknown) {
   for (const field of Object.keys(data)) {
     if (field !== 'decision' && field !== allowed) invalid(field);
   }
-  let reason: string | null = null;
+  let reason: AssignmentRejectReason | null = null;
+  let reasonNote: string | null = null;
   if (decision === 'ACCEPT') {
     if (data.conditionsRead !== true) invalid('conditionsRead');
   } else {
     if (typeof data.rejectReason !== 'string') invalid('rejectReason');
-    reason = data.rejectReason.trim();
-    if (!reason || Array.from(reason).length > 255) invalid('rejectReason');
+    const value = data.rejectReason.trim();
+    if (!value || Array.from(value).length > 255) invalid('rejectReason');
+    const code = ASSIGNMENT_REJECT_REASONS.find((entry) => entry === value);
+    reason = code ?? 'OTHER';
+    reasonNote = code ? null : value;
   }
   return {
     accepted: decision === 'ACCEPT',
     reason,
+    reasonNote,
     keyHash: digest(key),
     bodyHash: digest(JSON.stringify([decision, data[allowed]])),
   };

@@ -7,7 +7,11 @@ import {
   type SchemaObject,
 } from '@nestjs/swagger';
 import { authErrorResponse } from '../auth/auth.swagger.js';
-import { APPLICATION_STATUSES, ASSIGNMENT_STATUSES } from '../db/enums.js';
+import {
+  APPLICATION_STATUSES,
+  ASSIGNMENT_STATUSES,
+  ASSIGNMENT_REJECT_REASONS,
+} from '../db/enums.js';
 
 const text: SchemaObject = { type: 'string' };
 const id: SchemaObject = { ...text, pattern: '^[1-9][0-9]*$' };
@@ -113,7 +117,11 @@ export function DetailDocs() {
           proposedAt: date,
           respondedAt: { ...date, nullable: true },
           proposalNote: optionalText,
-          rejectReason: optionalText,
+          rejectReason: {
+            ...optionalText,
+            description:
+              '직접 입력한 사유는 본문을, 선택한 사유는 코드를 반환합니다.',
+          },
           jobSnapshot: snapshot,
         }),
         example: detailExample,
@@ -139,7 +147,15 @@ export function ResponseDocs() {
           }),
           object({
             decision: values('REJECT'),
-            rejectReason: { ...text, minLength: 1, maxLength: 255 },
+            rejectReason: {
+              ...text,
+              minLength: 1,
+              maxLength: 255,
+              description:
+                '선택 코드(' +
+                ASSIGNMENT_REJECT_REASONS.join(', ') +
+                ') 또는 직접 입력한 사유. 직접 입력은 OTHER와 메모로 보관합니다.',
+            },
           }),
         ],
       },
@@ -150,6 +166,9 @@ export function ResponseDocs() {
             decision: 'REJECT',
             rejectReason: '출근 시간이 맞지 않습니다.',
           },
+        },
+        rejectCommute: {
+          value: { decision: 'REJECT', rejectReason: 'COMMUTE' },
         },
       },
     }),
