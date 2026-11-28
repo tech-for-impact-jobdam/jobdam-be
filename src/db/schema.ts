@@ -1067,6 +1067,33 @@ export const jobAssignment = mysqlTable(
 );
 
 // ---------------------------------------------------------------------
+// 시니어별 요청 키에 대해 최초 커밋한 제안 응답을 재생한다.
+export const offerResponseReceipt = mysqlTable(
+  'offer_response_receipt',
+  {
+    id: id(),
+    seniorProfileId: ref('senior_profile_id')
+      .notNull()
+      .references(() => seniorProfile.id, { onDelete: 'cascade' }),
+    offerId: ref('offer_id')
+      .notNull()
+      .references(() => jobAssignment.id, { onDelete: 'cascade' }),
+    keyHash: varchar('key_hash', { length: 64 }).notNull(),
+    bodyHash: varchar('body_hash', { length: 64 }).notNull(),
+    result: json('result')
+      .$type<{
+        offerId: string;
+        status: string;
+        assignmentStatus: string;
+        respondedAt: string;
+      }>()
+      .notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [unique('uk_offer_response_key').on(t.seniorProfileId, t.keyHash)],
+);
+
 // 7. 민간 수요처 문의
 // ---------------------------------------------------------------------
 

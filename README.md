@@ -110,6 +110,26 @@ Swagger UI의 **인증**에서 `POST /v1/auth/otp-challenges`를 실행한 뒤 �
 
 가입 요청은 `__Host-jobdam_signup` 쿠키에 번호 확인 응답의 `signupToken`을 담고 `Idempotency-Key` 헤더를 함께 보냅니다. 같은 가입 요청을 재시도할 때는 키와 본문을 그대로 사용하세요.
 
+### 시니어 홈과 제안 응답 시연
+
+로컬 DB와 OTP 키를 설정한 뒤 PowerShell에서 실행하세요. 전용 시드는 로컬·dev에서만 동작하며 아래 번호의 초기 프로필에 샘플을 연결합니다.
+
+```powershell
+$env:JOBDAM_DEPLOY_ENV = 'local'
+$env:SEED_DEV_SENIOR_OFFERS = '1'
+pnpm db:migrate
+pnpm start:dev
+```
+
+| 시니어 로그인 번호 | 첫 홈 상태 | 확인할 동작 |
+| --- | --- | --- |
+| `000-0000-1000` | `PROFILE` | 작성 중인 프로필 |
+| `000-0000-1001` | `OFFERED` | 수락 후 `CONFIRMED`, 잔여 1자리 유지 |
+| `000-0000-1002` | `OFFERED` | 거절 후 `PROFILE`, 잔여 1자리에서 2자리로 증가 |
+| `000-0000-1003` | `PROFILE` | 기관 승인 대기 중이라 제안이 보이지 않음 |
+
+Swagger에서 시니어로 로그인한 뒤 `GET /v1/seniors/me/summary`의 `offer.id`로 `GET /v1/seniors/me/offers/{offerId}`를 여세요. 응답의 `jobId`로 `GET /v1/jobs/{jobId}`의 `remaining`을 확인할 수 있습니다. `PUT /v1/seniors/me/offers/{offerId}/response`에 새 `Idempotency-Key`와 수락 또는 거절 예시를 보내고 홈과 잔여 정원을 다시 조회하세요. 같은 요청을 재시도할 때는 키와 본문을 그대로 사용합니다. 시드를 다시 실행해도 이미 처리한 제안은 보존됩니다.
+
 ### 시니어 일자리와 관심 시연
 
 위 설정으로 `pnpm db:migrate`를 실행하면 팀원별 기관 슬롯 X에 `[예시 X] 복지관 안내`와 `[예시 X] 모집 종료 안내`가 생성됩니다. 같은 번호 슬롯의 시니어만 처음부터 안내 일자리에 관심이 있습니다. 시드를 재실행해도 직접 해제한 관심이나 바꾼 모집 상태를 복구하지 않습니다.

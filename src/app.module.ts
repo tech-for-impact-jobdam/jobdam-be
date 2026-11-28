@@ -5,6 +5,7 @@ import { AppService } from './app.service.js';
 import { ConsentsModule } from './consents/consents.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BusinessModule } from './business/business.module.js';
+import { SeniorOffersModule } from './senior-offers/senior-offers.module.js';
 import { SeniorJobsModule } from './senior-jobs/senior-jobs.module.js';
 import { OrgInquiriesModule } from './org-inquiries/org-inquiries.module.js';
 import { OrgJobsModule } from './org-jobs/org-jobs.module.js';
@@ -39,6 +40,7 @@ export const ObserveInstrument = observeEnabled ? instrument : undefined;
     ConsentsModule,
     OrgJobsModule,
     SeniorJobsModule,
+    SeniorOffersModule,
     OrgInquiriesModule,
     OrgSeniorsModule,
   ],
