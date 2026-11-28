@@ -27,6 +27,7 @@ import {
 } from 'drizzle-orm/mysql-core';
 import {
   APPLICATION_STATUSES,
+  ASSIGNMENT_REJECT_REASONS,
   ASSIGNMENT_STATUSES,
   BUSINESS_INQUIRY_STATUSES,
   ELIGIBILITY_STATUSES,
@@ -46,6 +47,7 @@ import {
   REQUIREMENT_LEVELS,
   type AnswerSource,
   type ApplicationStatus,
+  type AssignmentRejectReason,
   type AssignmentStatus,
   type BusinessInquiryStatus,
   type EducationLevel,
@@ -1021,8 +1023,12 @@ export const jobAssignment = mysqlTable(
     /** 시니어에게 제안한 시각. NULL 허용 */
     proposedAt: datetime('proposed_at').default(sql`CURRENT_TIMESTAMP`),
     respondedAt: datetime('responded_at'),
-    /** 시니어가 입력한 거절 사유 */
-    rejectReason: varchar('reject_reason', { length: 255 }),
+    /** 시니어 거절 사유 코드 (ASSIGNMENT_REJECT_REASONS). 거절 전에는 NULL */
+    rejectReason: varchar('reject_reason', {
+      length: 30,
+    }).$type<AssignmentRejectReason>(),
+    /** 거절 사유가 OTHER일 때 시니어가 직접 입력한 내용 */
+    rejectReasonNote: varchar('reject_reason_note', { length: 255 }),
     /** 제안과 함께 전달하는 안내·검토 근거 */
     proposalNote: varchar('proposal_note', { length: 500 }),
     /** 제안 시점의 일자리 정보 (이력 표시용) */
@@ -1062,6 +1068,10 @@ export const jobAssignment = mysqlTable(
     check(
       'ck_job_assignment_status',
       inList('status', JOB_ASSIGNMENT_STATUSES),
+    ),
+    check(
+      'ck_job_assignment_reject_reason',
+      inList('reject_reason', ASSIGNMENT_REJECT_REASONS),
     ),
   ],
 );
