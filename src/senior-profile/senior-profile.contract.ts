@@ -240,11 +240,27 @@ export const experiencePatchBody: SchemaObject = {
 
 export const completenessSchema = objectSchema({
   isComplete: bool,
+  percent: {
+    type: 'integer',
+    minimum: 0,
+    maximum: 100,
+    description:
+      '프로필 완성도. completedCount / requiredCount를 내림한 백분율. 모두 채워야 100',
+  },
+  requiredCount: {
+    type: 'integer',
+    minimum: 1,
+    description: '필수 기본정보 3개 + 필수 문항 수',
+  },
+  completedCount: { type: 'integer', minimum: 0 },
   missingBasicInfo: array(enumeration(['birthDate', 'address', 'programType'])),
   missingFields: array(str),
 });
 const completenessExample = {
   isComplete: false,
+  percent: 73,
+  requiredCount: 19,
+  completedCount: 14,
   missingBasicInfo: ['birthDate', 'address', 'programType'],
   missingFields: ['COMMUTE', 'WALKING'],
 };

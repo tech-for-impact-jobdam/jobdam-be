@@ -52,6 +52,7 @@ const notCreated = () =>
 const consentRequired = () =>
   new AuthError(403, 'CONSENT_REQUIRED', '인터뷰·AI 처리 동의가 필요합니다.');
 const textItems = new Set<string>(TEXT_ITEM_CODES);
+const BASIC_INFO_REQUIRED = ['birthDate', 'address', 'programType'] as const;
 const experienceOrder: ExperienceType[] = [
   'CAREER',
   'LIFE',
@@ -192,9 +193,9 @@ export class SeniorProfileService {
   /** 필수정보 충족 여부. 저장하지 않고 매번 계산한다 (명세 1.2). */
   private async completeness(db: Db, profile: Profile | undefined) {
     const catalog = await this.catalog();
-    const missingBasicInfo = (
-      ['birthDate', 'address', 'programType'] as const
-    ).filter((key) => !profile || profile[key] === null);
+    const missingBasicInfo = BASIC_INFO_REQUIRED.filter(
+      (key) => !profile || profile[key] === null,
+    );
     let answeredFields = new Set<number>();
     let hasRegion = false;
     let hasExperience = false;
@@ -226,19 +227,31 @@ export class SeniorProfileService {
       hasRegion = profile.regionAny || regions.length > 0;
       hasExperience = experiences.length > 0;
     }
-    const missingFields = catalog.fields
-      .filter((field) => field.isRequired)
+    // 하위 항목도 별도 입력 API도 없는 필수 문항은 입력할 방법이 없으므로 셈에서 뺀다.
+    const requiredFields = catalog.fields.filter(
+      (field) =>
+        field.isRequired &&
+        (field.code === 'WORK_REGION' ||
+          field.code === 'COMPETENCY' ||
+          catalog.items.some((item) => item.fieldId === field.id)),
+    );
+    const missingFields = requiredFields
       .filter((field) => {
         if (field.code === 'WORK_REGION') return !hasRegion;
         if (field.code === 'COMPETENCY') return !hasExperience;
-        const hasItems = catalog.items.some(
-          (item) => item.fieldId === field.id,
-        );
-        return hasItems && !answeredFields.has(field.id);
+        return !answeredFields.has(field.id);
       })
       .map((field) => field.code);
+    // 필수 기본정보 3개와 필수 문항을 한 칸씩 같은 무게로 센다.
+    const requiredCount = BASIC_INFO_REQUIRED.length + requiredFields.length;
+    const completedCount =
+      requiredCount - missingBasicInfo.length - missingFields.length;
     return {
-      isComplete: missingBasicInfo.length === 0 && missingFields.length === 0,
+      isComplete: completedCount === requiredCount,
+      // 내림이라 모두 채우기 전에는 100이 되지 않는다.
+      percent: Math.floor((completedCount * 100) / requiredCount),
+      requiredCount,
+      completedCount,
       missingBasicInfo,
       missingFields,
     };
