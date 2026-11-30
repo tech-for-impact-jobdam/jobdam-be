@@ -61,7 +61,7 @@ describe.skipIf(process.env.BUSINESS_MYSQL_TEST !== '1')(
       db: Database,
       paths: ReturnType<typeof createApiDocument>['paths'];
     let approved: string,
-      pending: string,
+      unapproved: string,
       senior: string,
       companyId: number,
       orgId: number;
@@ -159,7 +159,7 @@ describe.skipIf(process.env.BUSINESS_MYSQL_TEST !== '1')(
       const business = await user('BUSINESS', new Date());
       approved = business.cookie;
       companyId = business.id;
-      pending = (await user('BUSINESS', null)).cookie;
+      unapproved = (await user('BUSINESS', null)).cookie;
       senior = (await user('SENIOR', null)).cookie;
       const [org] = await db
         .insert(organization)
@@ -201,7 +201,7 @@ describe.skipIf(process.env.BUSINESS_MYSQL_TEST !== '1')(
     afterAll(async () => {
       if (app) await app.close();
     });
-    it('세션·역할·승인 요건을 경로별로 적용한다', async () => {
+    it('세션·역할 요건을 경로별로 적용하고 승인 없이 열람한다', async () => {
       for (const [path, template] of [
         [me, me],
         [list, list],
@@ -212,7 +212,8 @@ describe.skipIf(process.env.BUSINESS_MYSQL_TEST !== '1')(
         for (const [cookie, status] of [
           ['', 401],
           [senior, 403],
-          [pending, path === me ? 200 : 403],
+          // 승인 시각이 없는 수요처도 열람한다. 빈 문의 본문은 검증에서 걸린다.
+          [unapproved, path === inquiries ? 422 : 200],
         ] as const) {
           const res = await http()
             [method](path)
