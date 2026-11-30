@@ -25,17 +25,11 @@ const unavailable = () =>
     'TALENT_NOT_AVAILABLE',
     '조회할 수 있는 공개 인재가 없습니다.',
   );
-async function account(
-  tx: BusinessTransaction,
-  user: User,
-  approved: boolean,
-  lock = false,
-) {
+async function account(tx: BusinessTransaction, user: User, lock = false) {
   if (user.role !== 'BUSINESS') throw forbidden();
   const query = tx
     .select({
       id: businessProfile.id,
-      approvedAt: businessProfile.approvedAt,
       name: member.name,
       phone: member.phone,
       companyName: businessProfile.companyName,
@@ -48,8 +42,7 @@ async function account(
     .innerJoin(member, eq(businessProfile.memberId, member.id))
     .where(eq(member.id, user.memberId));
   const [row] = await (lock ? query.for('update') : query);
-  if (!row || row.name === null || (approved && !row.approvedAt))
-    throw forbidden();
+  if (!row || row.name === null) throw forbidden();
   return { ...row, name: row.name };
 }
 const receiptFields = {
@@ -78,7 +71,7 @@ export class BusinessService {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
   me(user: User) {
     return this.db.transaction(async (tx) => {
-      const a = await account(tx, user, false);
+      const a = await account(tx, user);
       return {
         name: a.name,
         phone: a.phone,
@@ -95,7 +88,7 @@ export class BusinessService {
   list(user: User, query: Record<string, unknown>) {
     return this.db.transaction(
       async (tx) => {
-        await account(tx, user, true);
+        await account(tx, user);
         return talentList(tx, readSearch(query));
       },
       { isolationLevel: 'repeatable read' },
@@ -104,7 +97,7 @@ export class BusinessService {
   detail(user: User, publicId: string) {
     return this.db.transaction(
       async (tx) => {
-        await account(tx, user, true);
+        await account(tx, user);
         if (!isPublicId(publicId)) throw unavailable();
         const result = await talentDetail(tx, publicId);
         if (!result) throw unavailable();
@@ -116,7 +109,7 @@ export class BusinessService {
   create(user: User, body: unknown, key?: string) {
     return this.db.transaction(async (tx) => {
       // 같은 수요처의 접수·재시도는 계정 행에서 직렬화한다.
-      const a = await account(tx, user, true, true);
+      const a = await account(tx, user, true);
       const input = readInquiry(body, key);
       const [previous] = await tx
         .select(receiptFields)

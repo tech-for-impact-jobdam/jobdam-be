@@ -392,7 +392,7 @@ export const orgStaff = mysqlTable(
   ],
 );
 
-/** 민간 수요처 (승인 후 인재풀 열람) */
+/** 민간 수요처 (가입 후 바로 인재풀 열람) */
 export const businessProfile = mysqlTable(
   'business_profile',
   {
@@ -403,6 +403,7 @@ export const businessProfile = mysqlTable(
     businessNumber: varchar('business_number', { length: 20 }),
     /** 연락용 업무 이메일 (선택). 로그인에는 쓰지 않음 */
     email: varchar('email', { length: 100 }),
+    /** 현재 미사용. 수요처 승인 절차를 도입하면 사용 */
     approvedAt: datetime('approved_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
