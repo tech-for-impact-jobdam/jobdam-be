@@ -1017,7 +1017,7 @@ export const jobAssignment = mysqlTable(
     status: varchar('status', { length: 20 })
       .$type<JobAssignmentStatus>()
       .notNull()
-      .default('PROPOSED'),
+      .default('DRAFT'),
     /** 제안한 실무자 (탈퇴 시 NULL) */
     proposedBy: ref('proposed_by'),
     /** 시니어에게 제안한 시각. NULL 허용 */
@@ -1035,7 +1035,7 @@ export const jobAssignment = mysqlTable(
     jobSnapshot: json('job_snapshot').$type<Record<string, unknown>>(),
     /** 진행 중 제안은 시니어당 1건만 허용하기 위한 계산 컬럼 */
     activeSeniorId: ref('active_senior_id').generatedAlwaysAs(
-      sql`CASE WHEN status IN ('PROPOSED','ACCEPTED') THEN senior_profile_id END`,
+      sql`CASE WHEN status IN ('PENDING_APPROVAL','PROPOSED','ACCEPTED') THEN senior_profile_id END`,
       { mode: 'virtual' },
     ),
     createdAt: createdAt(),
