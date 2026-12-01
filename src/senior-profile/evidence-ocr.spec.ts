@@ -87,6 +87,33 @@ describe('OCR 후보 만들기', () => {
     });
   });
 
+  // 2026-12-01 실제 CLOVA가 기울고 흐린 수료증 사진에서 돌려준 줄
+  it('라벨과 발급자 직함을 떼어 낸다', () => {
+    const result = ocrCandidate(
+      [
+        line('제 2025-0312 호', 0.942),
+        line('수료증', 0.998),
+        line('성명 : 박예시', 0.719),
+        line('교육과정명 : 노인일자리 안전교육 과정', 0.908),
+        line('교육기간 : 2025.03.02 ~ 2025.03.06 (20시간)', 0.812),
+        line('위 사람은 위 과정을 성실히 이수하였으므로', 0.998),
+        line('이 증서를 수여합니다.', 0.998),
+        line('2025년 3월 6일', 0.993),
+        line('대전중구시니어클럽 관장', 0.997),
+      ],
+      'EDUCATION',
+      2026,
+    );
+    expect(result.candidate).toEqual({
+      experienceType: 'EDUCATION',
+      title: '노인일자리 안전교육 과정',
+      organizationName: '대전중구시니어클럽',
+      acquiredYear: 2025,
+      periodNote: '2025.03.02 ~ 2025.03.06 (20시간)',
+    });
+    expect(result.lowConfidenceFields).toEqual([]);
+  });
+
   it('찾지 못한 값은 null로 두고 강조하지 않는다', () => {
     const result = ocrCandidate([line('알아볼 수 없음', 0.3)], 'CAREER', 2026);
     expect(result.candidate).toEqual({
