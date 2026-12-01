@@ -29,6 +29,11 @@ export type JsonRequest = {
 };
 
 const DEFAULT_MODEL = 'gpt-5-mini';
+/**
+ * 기본 모델의 추론 강도. 2026-12-01 실측에서 기본값(medium)은 추출이 20초를 넘겼고,
+ * minimal은 같은 경력을 둘로 나누고 이미 말한 기간을 다시 물었다. low는 추출 11~14초.
+ */
+const DEFAULT_REASONING_EFFORT = 'low';
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
 /**
@@ -49,7 +54,10 @@ export class OpenAiClient {
       /\/+$/,
       '',
     );
-    const effort = process.env.OPENAI_REASONING_EFFORT;
+    // 모델을 바꾸면 추론 옵션을 받지 않는 모델일 수 있어 지정했을 때만 보낸다.
+    const effort =
+      process.env.OPENAI_REASONING_EFFORT ||
+      (process.env.OPENAI_MODEL ? undefined : DEFAULT_REASONING_EFFORT);
     let response: Response;
     try {
       response = await fetch(`${base}/chat/completions`, {
