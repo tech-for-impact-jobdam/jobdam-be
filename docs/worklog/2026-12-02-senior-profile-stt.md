@@ -1,0 +1,3 @@
+- 말하기 답변 음성 인식 API(`POST /v1/seniors/me/interview/transcribe`)를 추가했다. 브라우저 Web Speech API의 기기별 편차 때문에 BE가 OpenAI STT(`gpt-4o-mini-transcribe`)로 바꾸고, 녹음은 메모리에서만 다루며 파일 앞부분으로 WEBM·MP4·WAV·MP3·OGG를 판별한다. 업로드 인터셉터는 한도를 인자로 받는 팩토리로 묶었다.
+- 가상 답변 TTS 녹음으로 실측했다. 10초 녹음은 0.7~2.5초, 1분은 mini 약 2초·4o 약 4초. `gpt-4o-transcribe`는 무음·잡음에 외국어 문장을 지어내(5/5) 기본 모델을 mini로 두었다. 실제 브라우저 MediaRecorder(WEBM·MP4) 녹음과 어르신 실제 발화로는 아직 확인하지 않았다.
+- FE에서 실제 기기 녹음으로 확인하고, dev Nginx 10MB 한도와 FE `serverActions.bodySizeLimit` 10MB를 맞춘다. AI 처리 동의 문구에 음성이 OpenAI로 전송되고 저장되지 않는다는 내용을 넣는다.
