@@ -152,7 +152,7 @@ infra 레포(`jobdam-infra`)에서 진행한다. 여기에는 BE 입장에서 �
 확인
 
 - `GET /api/health/db` → `{"status":"ok","service":"jobdam-be","db":"ok"}`
-- `jobdam` 테이블 23개(22 + `__drizzle_migrations`), 기준 데이터 23/85/55/5
+- `jobdam` 테이블 29개(28 + `__drizzle_migrations`), 기준 데이터 23/85/55/5
 - 적용한 BE 커밋 SHA와 `__drizzle_migrations` 마지막 행을 배포 기록에 남긴다.
 
 ## 8. 스키마 변경 이력
@@ -163,5 +163,9 @@ infra 레포(`jobdam-infra`)에서 진행한다. 여기에는 BE 입장에서 �
 | `0001_reference_data` | 프로필 문항·하위 항목·보기·근무지역 기준 데이터 |
 | `0002_assignment_status_and_profile_changes` | `job_assignment.status`를 6개(DRAFT, PENDING_APPROVAL, PROPOSED, ACCEPTED, REJECTED, CANCELED)로 확장, `proposed_at` NULL 허용 · `phone_verification`에 `role`(SENIOR/ORG_STAFF/BUSINESS), `auth_type`(LOGIN/SIGNUP) 추가 · `senior_profile.senior_selection`(선발 점수, INT, 기관 입력) 추가 · `business_profile.approval_status` 삭제 · `profile_field.is_initial` 삭제 · 통근 어려움 문항을 예/아니오로 변경 |
 | `0007_assignment_reject_reason` | `job_assignment.reject_reason`을 거절 사유 코드(WORK_CONTENT, COMMUTE, SCHEDULE, PERFORMANCE, NO_LONGER_WILLING, OTHER, VARCHAR(30) + CHECK)로 변경 · 기타 사유 직접 입력용 `reject_reason_note`(VARCHAR(255)) 추가 · 기존 자유 입력 값은 `OTHER` + note로 이관 |
+| `0010_assignment_response_deadline` | `job_assignment.response_deadline`(DATETIME)과 `(status, response_deadline)` 인덱스 추가 |
+| `0011_matching_structure` | `recruitment`, `commute_estimate`, `matching_candidate`, `matching_run_senior`, `matching_run_job`, `matching_run_candidate` 추가 · `matching_run`에 `recruitment_id`, `operation`, `parent_run_id` 추가 · `matching_result`에 `matching_candidate_id`, `outcome` 추가 및 관련 CHECK/FK 반영 |
 
-일자리 남은 정원은 `capacity - occupied_count - 진행 중 배정 수`로 계산한다. 진행 중 배정은 `job_assignment.status`가 `PENDING_APPROVAL`, `PROPOSED`, `ACCEPTED`인 행이다(`src/db/enums.ts`의 `CAPACITY_HOLDING_ASSIGNMENT_STATUSES`). 시니어당 진행 중 제안 1건 제한(`active_senior_id`)은 이전과 같이 `PROPOSED`, `ACCEPTED`만 대상이다.
+`0011_matching_structure`는 현재 코드와 개발 seed에 매칭 실행·결과 데이터 생성 경로가 없는 상태를 전제로 기존 `matching_run`·`matching_result` 행이 없는 DB에 적용한다. 기존 운영 DB에 해당 행이 있다면 모집·operation·outcome을 먼저 사업 데이터에 맞게 매핑한 뒤 migration을 적용한다.
+
+일자리 남은 정원은 `capacity - occupied_count - 진행 중 배정 수`로 계산한다. 진행 중 배정은 `job_assignment.status`가 `PENDING_APPROVAL`, `PROPOSED`, `ACCEPTED`인 행이다(`src/db/enums.ts`의 `CAPACITY_HOLDING_ASSIGNMENT_STATUSES`). 시니어당 진행 중 배정 1건 제한(`active_senior_id`)도 같은 세 상태를 대상으로 한다.
