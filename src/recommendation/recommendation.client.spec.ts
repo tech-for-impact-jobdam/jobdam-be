@@ -93,4 +93,60 @@ describe('RecommendationClient', () => {
       'Recommendation service unavailable',
     );
   });
+
+  it('sends matching inputs to the recommendation service', async () => {
+    vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
+    vi.stubEnv('RECOMMENDATION_API_KEY', '');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(Response.json({ candidates: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await client.check({
+      runId: 15,
+      recruitmentId: 101,
+      seniors: [{ id: 12, values: { walking: 2 } }],
+      jobs: [{ id: 31, values: { walking: 1 } }],
+      excludedPairs: [],
+    });
+
+    const [url, options] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect(url.href).toBe('http://recommendation:8000/matching/check');
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(options.body as string)).toEqual({
+      runId: 15,
+      recruitmentId: 101,
+      seniors: [{ id: 12, values: { walking: 2 } }],
+      jobs: [{ id: 31, values: { walking: 1 } }],
+      excludedPairs: [],
+    });
+  });
+
+  it('surfaces the recommendation algorithm readiness error', async () => {
+    vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
+    vi.stubEnv('RECOMMENDATION_API_KEY', '');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            detail: {
+              code: 'MATCHING_ALGORITHM_NOT_READY',
+              message: 'Matching check algorithm is not implemented.',
+            },
+          },
+          { status: 501 },
+        ),
+      ),
+    );
+
+    await expect(
+      client.check({
+        runId: 15,
+        recruitmentId: 101,
+        seniors: [{ id: 12, values: {} }],
+        jobs: [{ id: 31, values: {} }],
+      }),
+    ).rejects.toThrow('Matching check algorithm is not implemented.');
+  });
 });
