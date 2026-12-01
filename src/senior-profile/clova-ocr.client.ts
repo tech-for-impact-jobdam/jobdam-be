@@ -20,7 +20,7 @@ export class ClovaOcrClient {
   private readonly logger = new Logger(ClovaOcrClient.name);
 
   async recognize(data: Buffer, contentType: string): Promise<OcrLine[]> {
-    const url = process.env.CLOVA_OCR_INVOKE_URL;
+    const url = readSecretEnv('CLOVA_OCR_INVOKE_URL')?.trim();
     const secret = readSecretEnv('CLOVA_OCR_SECRET');
     const format = OCR_FORMATS[contentType as keyof typeof OCR_FORMATS];
     if (!url || !secret || !format) {
