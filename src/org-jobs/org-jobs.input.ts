@@ -25,7 +25,11 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 // The same field definitions describe the HTTP body in Swagger and validate it here.
-function validate(schema: SchemaObject, value: unknown, field: string): void {
+export function validate(
+  schema: SchemaObject,
+  value: unknown,
+  field: string,
+): void {
   if (value === null && schema.nullable) return;
   switch (schema.type) {
     case 'object': {
@@ -42,7 +46,12 @@ function validate(schema: SchemaObject, value: unknown, field: string): void {
       break;
     }
     case 'array':
-      if (!Array.isArray(value)) invalid(field);
+      if (
+        !Array.isArray(value) ||
+        value.length < (schema.minItems ?? 0) ||
+        value.length > (schema.maxItems ?? Infinity)
+      )
+        invalid(field);
       value.forEach((item, index) =>
         validate(schema.items as SchemaObject, item, field + '[' + index + ']'),
       );
@@ -59,12 +68,16 @@ function validate(schema: SchemaObject, value: unknown, field: string): void {
     case 'string':
       if (
         typeof value !== 'string' ||
+        Array.from(value).length < (schema.minLength ?? 0) ||
         (schema.maxLength !== undefined &&
           Array.from(value).length > schema.maxLength) ||
         (schema.pattern && !new RegExp(schema.pattern).test(value)) ||
         (schema.enum && !schema.enum.includes(value))
       )
         invalid(field);
+      break;
+    case 'boolean':
+      if (typeof value !== 'boolean') invalid(field);
       break;
     default:
       throw new Error('Unsupported job input schema');
