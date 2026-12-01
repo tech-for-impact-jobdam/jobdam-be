@@ -12,9 +12,13 @@ import {
   Put,
   Query,
   Req,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
+  ApiConsumes,
   ApiCookieAuth,
   ApiIncludeEndpoint,
   ApiOperation,
@@ -25,24 +29,34 @@ import {
   type AuthenticatedRequest,
 } from '../auth/session-auth.guard.js';
 import {
+  evidenceFileKey,
   experienceId,
+  readEvidenceUpload,
   readAnswers,
   readBasicInfo,
   readConsents,
   readExperiencesCreate,
+  readExtractRequest,
+  readFollowUpRequest,
   readInterview,
   readRegions,
   readTypeFilter,
 } from './senior-profile.input.js';
+import { EvidenceUploadInterceptor } from './evidence-upload.interceptor.js';
 import { SeniorProfileService } from './senior-profile.service.js';
 import {
   AnswersDocs,
   BasicInfoDocs,
   ConsentsDocs,
+  EvidenceFileDocs,
+  EvidenceOcrDocs,
+  EvidenceUploadDocs,
   ExperienceCreateDocs,
   ExperienceListDocs,
   ExperienceRemoveDocs,
   ExperienceUpdateDocs,
+  ExtractDocs,
+  FollowUpDocs,
   InterviewCreateDocs,
   InterviewStateDocs,
   ProfileDocs,
@@ -151,6 +165,33 @@ export class SeniorProfileController {
     return this.profiles.saveInterview(req.user, readInterview(body));
   }
 
+  @Post('seniors/me/interview/follow-up')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiIncludeEndpoint()
+  @ApiOperation({
+    summary: '추가 질문 1개 생성 (LLM 호출, 저장 안 함, AI 동의 필요)',
+  })
+  @FollowUpDocs()
+  followUp(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    this.profiles.assertSenior(req.user);
+    return this.profiles.followUp(req.user, readFollowUpRequest(body));
+  }
+
+  @Post('seniors/me/interviews/extract')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiIncludeEndpoint()
+  @ApiOperation({
+    summary:
+      '원문에서 경력·응답 후보 추출 (LLM 호출, 후보는 저장 안 함, AI 동의 필요)',
+  })
+  @ExtractDocs()
+  extract(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    this.profiles.assertSenior(req.user);
+    return this.profiles.extract(req.user, readExtractRequest(body));
+  }
+
   @Get('seniors/me/experiences')
   @Header('Cache-Control', 'private, no-store')
   @ApiIncludeEndpoint()
@@ -197,5 +238,52 @@ export class SeniorProfileController {
   removeExperience(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     this.profiles.assertSenior(req.user);
     return this.profiles.removeExperience(req.user, experienceId(id));
+  }
+
+  @Post('seniors/me/evidence-files')
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(EvidenceUploadInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiIncludeEndpoint()
+  @ApiOperation({ summary: '증빙 사진 업로드와 글자 인식 (후보는 저장 안 함)' })
+  @EvidenceUploadDocs()
+  uploadEvidence(
+    @Req() req: AuthenticatedRequest,
+    @UploadedFile() file: { buffer: Buffer; size: number } | undefined,
+    @Body() body: unknown,
+  ) {
+    this.profiles.assertSenior(req.user);
+    return this.profiles.uploadEvidence(
+      req.user,
+      readEvidenceUpload(file, body),
+    );
+  }
+
+  @Post('seniors/me/evidence-files/:fileKey/ocr')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiIncludeEndpoint()
+  @ApiOperation({ summary: '올려 둔 증빙 사진으로 글자 인식 재시도' })
+  @EvidenceOcrDocs()
+  retryOcr(
+    @Req() req: AuthenticatedRequest,
+    @Param('fileKey') fileKey: string,
+  ) {
+    this.profiles.assertSenior(req.user);
+    return this.profiles.retryOcr(req.user, evidenceFileKey(fileKey));
+  }
+
+  @Get('seniors/me/experiences/:id/file')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiIncludeEndpoint()
+  @ApiOperation({ summary: '경험에 붙은 증빙 사진 보기' })
+  @EvidenceFileDocs()
+  async experienceFile(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    this.profiles.assertSenior(req.user);
+    const file = await this.profiles.experienceFile(req.user, experienceId(id));
+    return new StreamableFile(file.data, { type: file.contentType });
   }
 }

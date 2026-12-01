@@ -58,3 +58,6 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# 로컬 증빙 사진 저장소 (EVIDENCE_STORAGE_DIR 기본값)
+/storage/

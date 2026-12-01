@@ -178,6 +178,46 @@ export const interviewBody: SchemaObject = {
   },
 };
 
+export const followUpBody: SchemaObject = {
+  ...objectSchema({
+    questionCode: enumeration(SPEAKING_QUESTIONS),
+    turns: array(
+      objectSchema({ question: required(1000), answer: required(1000) }),
+      {
+        minItems: 1,
+        maxItems: 2,
+        description:
+          '지금까지의 질문과 답. 2건이면 이미 추가 질문에 답한 것이라 LLM을 부르지 않습니다.',
+      },
+    ),
+  }),
+  example: {
+    questionCode: 'ROLE',
+    turns: [
+      {
+        question: '예전에는 어떤 일을 하셨나요?',
+        answer: '학교 급식실에서 일했어요',
+      },
+    ],
+  },
+};
+
+export const extractBody: SchemaObject = {
+  ...objectSchema(
+    {
+      interviewIds: array(idSchema, {
+        minItems: 1,
+        maxItems: 10,
+        uniqueItems: true,
+        description:
+          '생략하면 질문별 최신 답변 중 추출을 마치지 않은 것을 모두 처리합니다.',
+      }),
+    },
+    [],
+  ),
+  example: { interviewIds: ['31', '32', '33'] },
+};
+
 const experienceInput = {
   experienceType: enumeration(EXPERIENCE_TYPES),
   title: required(100),
@@ -196,6 +236,12 @@ const experienceInput = {
   description: nullable(text(2000)),
   skills: nullable(text(500)),
   categoryItemCode: nullable(enumeration(CATEGORY_ITEM_CODES)),
+  fileKey: nullable({
+    type: 'string',
+    pattern: '^ev_[0-9a-f]{32}$',
+    description:
+      '증빙 사진 업로드에서 받은 값. 내가 올렸고 24시간이 지나지 않았으며 다른 경험에 붙지 않은 파일. 수정에서 null이면 사진을 뗍니다.',
+  }),
   source: { ...enumeration(SELF_EXPERIENCE_SOURCES), default: 'SELF' },
   interviewId: nullable({
     ...idSchema,
@@ -570,4 +616,147 @@ export const experienceUpdatedResponse = withExample(
 export const completenessResponse = withExample(
   objectSchema({ completeness: completenessSchema }),
   { completeness: completenessExample },
+);
+
+export const followUpResponse = withExample(
+  objectSchema({ followUpQuestion: nullable(str) }),
+  { followUpQuestion: '급식실에서는 주로 어떤 일을 맡으셨어요?' },
+);
+
+const experienceCandidate = objectSchema({
+  experienceType: enumeration(['CAREER', 'LIFE']),
+  title: required(100),
+  organizationName: nullable(text(100)),
+  periodRange: nullable(enumeration(EXPERIENCE_PERIOD_RANGES)),
+  description: nullable(text(2000)),
+  skills: nullable(text(500)),
+  categoryItemCode: nullable(enumeration(CATEGORY_ITEM_CODES)),
+  interviewId: idSchema,
+});
+const answerCandidate = objectSchema({
+  itemCode: str,
+  level: { type: 'integer', enum: [1] },
+  textValue: { type: 'string', nullable: true, enum: [null] },
+  interviewId: idSchema,
+});
+export const extractResponse = withExample(
+  objectSchema({
+    interviews: array(
+      objectSchema({
+        id: idSchema,
+        extractStatus: enumeration(['DONE']),
+      }),
+    ),
+    candidates: objectSchema({
+      experiences: array(experienceCandidate),
+      answers: array(answerCandidate),
+    }),
+  }),
+  {
+    interviews: [
+      { id: '31', extractStatus: 'DONE' },
+      { id: '32', extractStatus: 'DONE' },
+    ],
+    candidates: {
+      experiences: [
+        {
+          experienceType: 'CAREER',
+          title: '조리 보조',
+          organizationName: '학교 급식실',
+          periodRange: 'OVER_10Y',
+          description: '재료 손질, 배식, 뒷정리',
+          skills: '재료 손질, 배식',
+          categoryItemCode: 'PREF_TASK_MEAL',
+          interviewId: '31',
+        },
+      ],
+      answers: [
+        {
+          itemCode: 'LIFE_EXP_COOKING',
+          level: 1,
+          textValue: null,
+          interviewId: '32',
+        },
+        {
+          itemCode: 'PREF_TASK_MEAL',
+          level: 1,
+          textValue: null,
+          interviewId: '31',
+        },
+      ],
+    },
+  },
+);
+
+const ocrSchema = objectSchema({
+  status: enumeration(['DONE', 'FAILED', 'SKIPPED']),
+  candidate: {
+    ...objectSchema({
+      experienceType: enumeration(['LICENSE', 'EDUCATION', 'CAREER']),
+      title: nullable(text(100)),
+      organizationName: nullable(text(100)),
+      acquiredYear: nullable({ type: 'integer', minimum: 1940 }),
+      periodNote: nullable(text(100)),
+    }),
+    nullable: true,
+    description:
+      'DONE일 때만. 찾지 못한 값은 null. experienceType은 docType과 같습니다.',
+  },
+  lowConfidenceFields: array(
+    enumeration(['title', 'organizationName', 'acquiredYear', 'periodNote']),
+    { description: '인식 신뢰도가 0.8 미만인 필드' },
+  ),
+  rawText: nullable({
+    ...str,
+    description: '인식된 전체 텍스트 (최대 5000자)',
+  }),
+});
+const ocrExample = {
+  status: 'DONE',
+  candidate: {
+    experienceType: 'LICENSE',
+    title: '요양보호사 1급',
+    organizationName: '대전광역시장',
+    acquiredYear: 2018,
+    periodNote: null,
+  },
+  lowConfidenceFields: ['acquiredYear'],
+  rawText: '요양보호사 자격증\n성명 예시\n2018년 3월 2일\n대전광역시장',
+};
+
+export const evidenceUploadBody: SchemaObject = {
+  type: 'object',
+  required: ['file', 'docType'],
+  properties: {
+    file: {
+      type: 'string',
+      format: 'binary',
+      description:
+        'JPG·PNG·WEBP·HEIC, 10MB 이하, 1장. 형식은 파일 내용으로 확인합니다.',
+    },
+    docType: enumeration(['LICENSE', 'EDUCATION', 'CAREER']),
+    ocr: {
+      type: 'string',
+      enum: ['true', 'false'],
+      default: 'true',
+      description:
+        'false면 사진만 올립니다. WEBP·HEIC는 글자 인식을 하지 않고 FAILED가 됩니다.',
+    },
+  },
+};
+
+export const evidenceUploadResponse = withExample(
+  objectSchema({ fileKey: str, expiresAt: timestamp, ocr: ocrSchema }),
+  {
+    fileKey: 'ev_8f3c1a0b2d4e6f708192a3b4c5d6e7f8',
+    expiresAt: '2026-12-02T01:40:00.000Z',
+    ocr: ocrExample,
+  },
+);
+
+export const evidenceOcrResponse = withExample(
+  objectSchema({ ocr: ocrSchema }),
+  {
+    ocr: ocrExample,
+  },
 );

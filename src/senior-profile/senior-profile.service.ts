@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AuthError, unauthenticated } from '../auth/auth-error.js';
 import type { AuthenticatedRequest } from '../auth/session-auth.guard.js';
@@ -19,6 +20,34 @@ import {
 } from '../db/schema.js';
 import { invalid } from '../org-jobs/org-jobs.input.js';
 import {
+  EXTRACT_ANSWER_QUESTIONS,
+  EXTRACT_TIMEOUT_MS,
+  extractPrompt,
+  extractSchema,
+  FOLLOW_UP_TIMEOUT_MS,
+  followUpPrompt,
+  followUpSchema,
+  readExtract,
+  readFollowUp,
+} from './interview-ai.js';
+import { ClovaOcrClient, OCR_FORMATS } from './clova-ocr.client.js';
+import {
+  EVIDENCE_TTL_MS,
+  type EvidenceDocType,
+  failedOcr,
+  ocrCandidate,
+  type OcrResult,
+  sniffImageType,
+} from './evidence-ocr.js';
+import {
+  EVIDENCE_KEY,
+  EVIDENCE_STORAGE,
+  type EvidenceStorage,
+  storageKey,
+} from './evidence-storage.js';
+import { OpenAiClient } from './openai.client.js';
+import {
+  CATEGORY_ITEM_CODES,
   DEPENDENT_ITEMS,
   SPEAKING_QUESTIONS,
   TEXT_ITEM_CODES,
@@ -31,6 +60,10 @@ import {
   type ExperienceCreate,
   type ExperienceFields,
   readExperiencePatch,
+  type readEvidenceUpload,
+  todayKst,
+  unsupportedFileType,
+  type readFollowUpRequest,
   type readInterview,
   type readRegions,
 } from './senior-profile.input.js';
@@ -102,7 +135,14 @@ export class SeniorProfileService {
   // 기준 데이터는 마이그레이션으로만 바뀌므로 프로세스 안에서 한 번만 읽는다.
   private catalogCache?: Promise<Catalog>;
 
-  constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    @Inject(OpenAiClient) private readonly llm: OpenAiClient,
+    @Inject(ClovaOcrClient) private readonly ocr: ClovaOcrClient,
+    @Inject(EVIDENCE_STORAGE) private readonly storage: EvidenceStorage,
+  ) {}
+
+  private readonly logger = new Logger(SeniorProfileService.name);
 
   private catalog() {
     this.catalogCache ??= this.loadCatalog().catch((error: unknown) => {
@@ -784,6 +824,105 @@ export class SeniorProfileService {
     });
   }
 
+  /** 추가 질문 하나를 만든다. 아무것도 저장하지 않는다 (명세 5.3). */
+  async followUp(user: User, input: ReturnType<typeof readFollowUpRequest>) {
+    const profile = await this.requireProfile(this.db, user);
+    if (profile.aiConsentAt === null) throw consentRequired();
+    // 추가 질문은 말하기 질문 하나당 1번만 한다.
+    if (input.turns.length > 1) return { followUpQuestion: null };
+    const output = await this.llm.json({
+      name: 'interview_follow_up',
+      ...followUpPrompt(input.questionCode, input.turns),
+      schema: followUpSchema,
+      timeoutMs: FOLLOW_UP_TIMEOUT_MS,
+    });
+    return { followUpQuestion: readFollowUp(output) };
+  }
+
+  /** 답변 원문에서 경력·응답 후보를 뽑는다. 후보는 저장하지 않는다 (명세 5.5). */
+  async extract(user: User, interviewIds?: number[]) {
+    const { rows } = await this.db.transaction(
+      async (tx) => {
+        const profile = await this.requireProfile(tx, user);
+        if (profile.aiConsentAt === null) throw consentRequired();
+        const mine = await tx
+          .select({
+            id: seniorInterview.id,
+            questionCode: seniorInterview.questionCode,
+            rawText: seniorInterview.rawText,
+            extractStatus: seniorInterview.extractStatus,
+          })
+          .from(seniorInterview)
+          .where(
+            and(
+              eq(seniorInterview.seniorProfileId, profile.id),
+              interviewIds
+                ? inArray(seniorInterview.id, interviewIds)
+                : undefined,
+            ),
+          )
+          .orderBy(desc(seniorInterview.id));
+        if (interviewIds) {
+          // 내 것이 아닌 ID가 섞이면 존재 여부를 구분하지 않고 404
+          if (mine.length !== interviewIds.length) throw notFound();
+          return { rows: mine };
+        }
+        // 질문별 최신 행 중 추출을 마치지 않은 것만
+        const latest = SPEAKING_QUESTIONS.flatMap((code) => {
+          const row = mine.find((entry) => entry.questionCode === code);
+          return row && row.extractStatus !== 'DONE' ? [row] : [];
+        });
+        return { rows: latest };
+      },
+      { isolationLevel: 'repeatable read' },
+    );
+    if (!rows.length)
+      return { interviews: [], candidates: { experiences: [], answers: [] } };
+
+    const catalog = await this.catalog();
+    const answerItems = catalog.items
+      .filter((item) =>
+        (EXTRACT_ANSWER_QUESTIONS as readonly string[]).includes(
+          item.questionCode,
+        ),
+      )
+      .map(({ code, label, questionCode }) => ({ code, label, questionCode }));
+    const answerCodes = answerItems.map((item) => item.code);
+    const categoryItems = CATEGORY_ITEM_CODES.map((code) => ({
+      code,
+      label: catalog.byCode.get(code)?.label ?? code,
+    }));
+    const ids = rows.map((row) => row.id);
+    const mark = (extractStatus: 'DONE' | 'FAILED') =>
+      this.db
+        .update(seniorInterview)
+        .set({ extractStatus })
+        .where(inArray(seniorInterview.id, ids));
+
+    // 20초 동안 DB 연결과 잠금을 잡지 않도록 LLM은 트랜잭션 밖에서 부른다.
+    let output: unknown;
+    try {
+      output = await this.llm.json({
+        name: 'interview_extract',
+        ...extractPrompt(rows, answerItems, categoryItems),
+        schema: extractSchema(answerCodes),
+        timeoutMs: EXTRACT_TIMEOUT_MS,
+      });
+    } catch (error) {
+      await mark('FAILED');
+      throw error;
+    }
+    const candidates = readExtract(output, ids, answerCodes);
+    await mark('DONE');
+    return {
+      interviews: ids.map((id) => ({
+        id: String(id),
+        extractStatus: 'DONE' as const,
+      })),
+      candidates,
+    };
+  }
+
   // -------------------------------------------------------------------
   // 경력·경험·교육·자격
   // -------------------------------------------------------------------
@@ -801,15 +940,70 @@ export class SeniorProfileService {
     return (await this.catalog()).byCode.get(code)?.id ?? null;
   }
 
-  private async values(fields: ExperienceFields) {
-    const { categoryItemCode, ...rest } = fields;
+  private async values(fields: ExperienceFields, memberId: number) {
+    const { categoryItemCode, fileKey, ...rest } = fields;
     const categoryItemId = await this.categoryId(categoryItemCode);
-    return categoryItemId === undefined ? rest : { ...rest, categoryItemId };
+    return {
+      ...rest,
+      ...(categoryItemId === undefined ? {} : { categoryItemId }),
+      ...(fileKey === undefined
+        ? {}
+        : { fileUrl: fileKey === null ? null : storageKey(memberId, fileKey) }),
+    };
+  }
+
+  /**
+   * 경험에 붙일 사진 확인 (명세 6.3): 내가 올렸고, 24시간이 지나지 않았고,
+   * 다른 경험에 붙지 않은 파일이어야 한다. 프로필 행을 잠근 트랜잭션에서 부른다.
+   */
+  private async assertAttachable(
+    tx: Tx,
+    memberId: number,
+    entries: { fileKey: string; field: string }[],
+  ) {
+    if (!entries.length) return;
+    const keys = entries.map((entry) => storageKey(memberId, entry.fileKey));
+    const dup = keys.findIndex((key, i) => keys.indexOf(key) !== i);
+    if (dup !== -1)
+      invalid(entries[dup].field, '같은 사진을 두 경험에 붙일 수 없습니다.');
+    const used = await tx
+      .select({ fileUrl: seniorExperience.fileUrl })
+      .from(seniorExperience)
+      .where(inArray(seniorExperience.fileUrl, keys));
+    const taken = new Set(used.map((row) => row.fileUrl));
+    for (const [i, key] of keys.entries()) {
+      const stored = await this.storage.get(key);
+      if (!stored || taken.has(key) || this.expired(stored.createdAt))
+        invalid(entries[i].field, '사진을 다시 올려 주세요.');
+    }
+  }
+
+  private expired(createdAt: Date) {
+    return Date.now() > createdAt.getTime() + EVIDENCE_TTL_MS;
+  }
+
+  /** 커밋한 뒤에 파일을 지운다. 실패해도 응답은 성공으로 두고 기록만 남긴다. */
+  private async removeFiles(keys: (string | null)[]) {
+    for (const key of keys) {
+      if (!key || !EVIDENCE_KEY.test(key)) continue;
+      await this.storage.delete(key).catch((error: unknown) => {
+        this.logger.error(`Evidence delete failed: ${(error as Error).name}`);
+      });
+    }
   }
 
   addExperiences(user: User, inputs: ExperienceCreate[]) {
     return this.db.transaction(async (tx) => {
       const profile = await this.requireProfile(tx, user, true);
+      await this.assertAttachable(
+        tx,
+        user.memberId,
+        inputs.flatMap((input, i) =>
+          input.fileKey
+            ? [{ fileKey: input.fileKey, field: `experiences[${i}].fileKey` }]
+            : [],
+        ),
+      );
       // DB FK는 남의 인터뷰 ID도 통과시키므로 본인 것인지 여기서 확인한다 (명세 6.1).
       const interviewIds = [
         ...new Set(
@@ -841,7 +1035,7 @@ export class SeniorProfileService {
         const [{ id }] = await tx
           .insert(seniorExperience)
           .values({
-            ...(await this.values(fields)),
+            ...(await this.values(fields, user.memberId)),
             title: input.title,
             seniorProfileId: profile.id,
             experienceType,
@@ -863,9 +1057,10 @@ export class SeniorProfileService {
     });
   }
 
-  updateExperience(user: User, id: number, body: unknown) {
-    return this.db.transaction(async (tx) => {
-      const profile = await this.requireProfile(tx, user);
+  async updateExperience(user: User, id: number, body: unknown) {
+    const { result, removed } = await this.db.transaction(async (tx) => {
+      // 사진을 붙일 때 같은 파일이 두 경험에 붙지 않도록 프로필 행을 잠근다.
+      const profile = await this.requireProfile(tx, user, true);
       const scope = and(
         eq(seniorExperience.id, id),
         eq(seniorExperience.seniorProfileId, profile.id),
@@ -878,31 +1073,152 @@ export class SeniorProfileService {
       if (!current) throw notFound();
       // 유형별 허용 필드는 저장된 유형을 기준으로 검사한다.
       const fields = readExperiencePatch(body, current.experienceType);
-      const update = await this.values(fields);
+      const keepsFile =
+        fields.fileKey != null &&
+        current.fileUrl === storageKey(user.memberId, fields.fileKey);
+      if (fields.fileKey != null && !keepsFile)
+        await this.assertAttachable(tx, user.memberId, [
+          { fileKey: fields.fileKey, field: 'fileKey' },
+        ]);
+      const update = await this.values(fields, user.memberId);
       // 빈 본문은 바꿀 값이 없으므로 UPDATE 없이 현재 값을 돌려준다.
       if (Object.keys(update).length)
         await tx.update(seniorExperience).set(update).where(scope);
       const [saved] = await tx.select().from(seniorExperience).where(scope);
       return {
-        experience: (await this.experienceView([saved]))[0],
-        completeness: await this.completeness(tx, profile),
+        result: {
+          experience: (await this.experienceView([saved]))[0],
+          completeness: await this.completeness(tx, profile),
+        },
+        // 사진을 바꾸거나 뗐으면 이전 파일을 지운다 (명세 6.4).
+        removed: saved.fileUrl !== current.fileUrl ? current.fileUrl : null,
       };
     });
+    await this.removeFiles([removed]);
+    return result;
   }
 
-  removeExperience(user: User, id: number) {
-    return this.db.transaction(async (tx) => {
+  async removeExperience(user: User, id: number) {
+    const { result, removed } = await this.db.transaction(async (tx) => {
       const profile = await this.requireProfile(tx, user);
-      const [result] = await tx
-        .delete(seniorExperience)
-        .where(
-          and(
-            eq(seniorExperience.id, id),
-            eq(seniorExperience.seniorProfileId, profile.id),
-          ),
-        );
-      if (!result.affectedRows) throw notFound();
-      return { completeness: await this.completeness(tx, profile) };
+      const scope = and(
+        eq(seniorExperience.id, id),
+        eq(seniorExperience.seniorProfileId, profile.id),
+      );
+      const [current] = await tx
+        .select({ fileUrl: seniorExperience.fileUrl })
+        .from(seniorExperience)
+        .where(scope)
+        .for('update');
+      if (!current) throw notFound();
+      await tx.delete(seniorExperience).where(scope);
+      return {
+        result: { completeness: await this.completeness(tx, profile) },
+        removed: current.fileUrl,
+      };
     });
+    // 행과 붙어 있던 사진도 지운다 (명세 6.5).
+    await this.removeFiles([removed]);
+    return result;
+  }
+
+  // -------------------------------------------------------------------
+  // 증빙 사진과 OCR (명세 7장)
+  // -------------------------------------------------------------------
+
+  async uploadEvidence(
+    user: User,
+    input: ReturnType<typeof readEvidenceUpload>,
+  ) {
+    await this.requireProfile(this.db, user);
+    const contentType = sniffImageType(input.data);
+    if (!contentType) throw unsupportedFileType();
+    await this.sweepEvidence(user.memberId);
+    const fileKey = `ev_${randomBytes(16).toString('hex')}`;
+    await this.storage.put(storageKey(user.memberId, fileKey), input.data, {
+      contentType,
+      docType: input.docType,
+    });
+    let ocr: OcrResult = failedOcr('SKIPPED');
+    if (input.ocr) {
+      // OCR이 실패해도 업로드는 성공이다 (명세 7.2).
+      ocr = await this.runOcr(input.data, contentType, input.docType).catch(
+        () => failedOcr('FAILED'),
+      );
+    }
+    return {
+      fileKey,
+      expiresAt: new Date(now().getTime() + EVIDENCE_TTL_MS),
+      ocr,
+    };
+  }
+
+  async retryOcr(user: User, fileKey: string) {
+    await this.requireProfile(this.db, user);
+    const key = storageKey(user.memberId, fileKey);
+    const stored = await this.storage.get(key);
+    if (!stored) throw notFound();
+    if (this.expired(stored.createdAt)) {
+      const [attached] = await this.db
+        .select({ id: seniorExperience.id })
+        .from(seniorExperience)
+        .where(eq(seniorExperience.fileUrl, key))
+        .limit(1);
+      if (!attached) throw notFound();
+    }
+    if (!(stored.contentType in OCR_FORMATS))
+      throw unsupportedFileType('JPG·PNG 사진만 글자를 인식할 수 있습니다.');
+    // 재시도는 실패를 그대로 502·504로 알린다 (명세 7.3).
+    return {
+      ocr: await this.runOcr(
+        stored.data,
+        stored.contentType,
+        stored.docType as EvidenceDocType,
+      ),
+    };
+  }
+
+  private async runOcr(
+    data: Buffer,
+    contentType: string,
+    docType: EvidenceDocType,
+  ): Promise<OcrResult> {
+    if (!(contentType in OCR_FORMATS)) return failedOcr('FAILED');
+    const lines = await this.ocr.recognize(data, contentType);
+    return ocrCandidate(lines, docType, Number(todayKst().slice(0, 4)));
+  }
+
+  /** 24시간이 지나도록 경험에 붙지 않은 내 사진을 지운다 (명세 7.2). */
+  private async sweepEvidence(memberId: number) {
+    const expired = (await this.storage.list(`${memberId}/`)).filter((file) =>
+      this.expired(file.createdAt),
+    );
+    if (!expired.length) return;
+    const keys = expired.map((file) => file.key);
+    const used = await this.db
+      .select({ fileUrl: seniorExperience.fileUrl })
+      .from(seniorExperience)
+      .where(inArray(seniorExperience.fileUrl, keys));
+    const attached = new Set(used.map((row) => row.fileUrl));
+    await this.removeFiles(keys.filter((key) => !attached.has(key)));
+  }
+
+  /** 경험에 붙은 사진 원본 (명세 7.4). 저장소 주소는 노출하지 않는다. */
+  async experienceFile(user: User, id: number) {
+    const profile = await this.requireProfile(this.db, user);
+    const [row] = await this.db
+      .select({ fileUrl: seniorExperience.fileUrl })
+      .from(seniorExperience)
+      .where(
+        and(
+          eq(seniorExperience.id, id),
+          eq(seniorExperience.seniorProfileId, profile.id),
+        ),
+      );
+    // 기관·엑셀이 넣은 외부 주소처럼 저장소 키가 아닌 값은 내려주지 않는다.
+    if (!row?.fileUrl || !EVIDENCE_KEY.test(row.fileUrl)) throw notFound();
+    const stored = await this.storage.get(row.fileUrl);
+    if (!stored) throw notFound();
+    return { data: stored.data, contentType: stored.contentType };
   }
 }

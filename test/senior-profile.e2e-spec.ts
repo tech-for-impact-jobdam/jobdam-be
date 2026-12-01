@@ -1,4 +1,13 @@
 import { randomInt } from 'node:crypto';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { ResponseObject, SchemaObject } from '@nestjs/swagger';
@@ -8,7 +17,18 @@ import { AppModule } from '../src/app.module.js';
 import { SessionService } from '../src/auth/session.service.js';
 import { DRIZZLE, type Database } from '../src/db/database.tokens.js';
 import type { MemberRole } from '../src/db/enums.js';
-import { consentEvent, member, seniorProfile } from '../src/db/schema.js';
+import {
+  consentEvent,
+  member,
+  seniorInterview,
+  seniorProfile,
+} from '../src/db/schema.js';
+import { ClovaOcrClient } from '../src/senior-profile/clova-ocr.client.js';
+import {
+  OpenAiClient,
+  upstreamError,
+  upstreamTimeout,
+} from '../src/senior-profile/openai.client.js';
 import { createApiDocument } from '../src/swagger.js';
 import { matches } from './match-openapi-schema.js';
 
@@ -22,6 +42,11 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
       db: Database,
       paths: ReturnType<typeof createApiDocument>['paths'];
     const members: number[] = [];
+    // 실제 OpenAI를 부르지 않고 응답을 정해 둔다.
+    const llm = { json: vi.fn() };
+    // 실제 CLOVA를 부르지 않고, 사진은 임시 폴더에 저장한다.
+    const ocr = { recognize: vi.fn() };
+    const storageDir = mkdtempSync(join(tmpdir(), 'jobdam-evidence-'));
     const http = () => request(app.getHttpServer());
 
     async function persona(role: MemberRole = 'SENIOR', withProfile = true) {
@@ -72,8 +97,14 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
       )
         throw new Error('Use isolated local jobdam_senior_profile_qa');
       vi.stubEnv('JOBDAM_DEPLOY_ENV', 'local');
+      vi.stubEnv('EVIDENCE_STORAGE_DIR', storageDir);
       app = (
-        await Test.createTestingModule({ imports: [AppModule] }).compile()
+        await Test.createTestingModule({ imports: [AppModule] })
+          .overrideProvider(OpenAiClient)
+          .useValue(llm)
+          .overrideProvider(ClovaOcrClient)
+          .useValue(ocr)
+          .compile()
       ).createNestApplication();
       await app.init();
       db = app.get(DRIZZLE);
@@ -86,6 +117,7 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
       } finally {
         await app?.close();
         vi.unstubAllEnvs();
+        rmSync(storageDir, { recursive: true, force: true });
       }
     });
 
@@ -455,6 +487,389 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
       expect(removed.body.completeness.missingFields).toContain('COMPETENCY');
       await call('delete', `${me}/experiences/${careerId}`, cookie).expect(404);
       await call('delete', `${me}/experiences/abc`, cookie).expect(404);
+    });
+
+    it('asks one follow-up and extracts candidates through the LLM', async () => {
+      const { cookie } = await persona();
+      const followUp = me + '/interview/follow-up';
+      const extract = me + '/interviews/extract';
+      const turn = {
+        question: '예전에는 어떤 일을 하셨나요?',
+        answer: '학교 급식실에서 일했어요',
+      };
+
+      // AI 동의 전에는 LLM을 부르지 않는다.
+      for (const [path, body] of [
+        [followUp, { questionCode: 'ROLE', turns: [turn] }],
+        [extract, {}],
+      ] as const) {
+        const blocked = await call('post', path, cookie, body).expect(403);
+        documented(path, 'post', blocked);
+        expect(blocked.body.code).toBe('CONSENT_REQUIRED');
+      }
+      expect(llm.json).not.toHaveBeenCalled();
+      await call('put', me + '/consents', cookie, {
+        aiProcessing: true,
+      }).expect(200);
+
+      // 추가 질문
+      llm.json.mockResolvedValueOnce({
+        followUpQuestion: ' 무슨 일을 맡으셨어요? ',
+      });
+      const asked = await call('post', followUp, cookie, {
+        questionCode: 'ROLE',
+        turns: [turn],
+      }).expect(200);
+      documented(followUp, 'post', asked);
+      expect(asked.body).toEqual({ followUpQuestion: '무슨 일을 맡으셨어요?' });
+      const prompt = llm.json.mock.calls[0][0] as { user: string };
+      expect(prompt.user).toContain('학교 급식실에서 일했어요');
+
+      llm.json.mockClear();
+      const done = await call('post', followUp, cookie, {
+        questionCode: 'ROLE',
+        turns: [turn, { question: '무슨 일을 맡으셨어요?', answer: '배식' }],
+      }).expect(200);
+      expect(done.body).toEqual({ followUpQuestion: null });
+      expect(llm.json).not.toHaveBeenCalled();
+
+      const invalid = await call('post', followUp, cookie, {
+        questionCode: 'ROLE',
+        turns: [turn, turn, turn],
+      }).expect(422);
+      documented(followUp, 'post', invalid);
+
+      llm.json.mockRejectedValueOnce(upstreamTimeout());
+      const late = await call('post', followUp, cookie, {
+        questionCode: 'STORY',
+        turns: [turn],
+      }).expect(504);
+      documented(followUp, 'post', late);
+      expect(late.body.details).toEqual({ retryable: true });
+
+      // 추출할 답변이 없으면 LLM을 부르지 않는다.
+      llm.json.mockClear();
+      const empty = await call('post', extract, cookie, {}).expect(200);
+      documented(extract, 'post', empty);
+      expect(empty.body).toEqual({
+        interviews: [],
+        candidates: { experiences: [], answers: [] },
+      });
+      expect(llm.json).not.toHaveBeenCalled();
+
+      const answer = async (questionCode: string, rawText: string) =>
+        (
+          await call('post', me + '/interviews', cookie, {
+            questionCode,
+            inputMode: 'TEXT',
+            rawText,
+          }).expect(201)
+        ).body.id as string;
+      await answer('ROLE', '예전 답변');
+      const role = await answer('ROLE', '학교 급식실에서 배식했어요');
+      const story = await answer('STORY', '집에서 반찬을 자주 만들어요');
+
+      // 형식을 벗어난 후보는 버리거나 null로 바꾼다.
+      llm.json.mockResolvedValueOnce({
+        experiences: [
+          {
+            interviewId: role,
+            experienceType: 'CAREER',
+            title: '조리 보조',
+            organizationName: '학교 급식실',
+            periodRange: 'OVER_10Y',
+            description: '배식, 뒷정리',
+            skills: null,
+            categoryItemCode: 'PREF_TASK_MEAL',
+          },
+          {
+            interviewId: '1',
+            experienceType: 'CAREER',
+            title: '남의 답변',
+            organizationName: null,
+            periodRange: null,
+            description: null,
+            skills: null,
+            categoryItemCode: null,
+          },
+        ],
+        answers: [
+          { interviewId: story, itemCode: 'LIFE_EXP_COOKING' },
+          { interviewId: story, itemCode: 'WALK_STAIRS' },
+        ],
+      });
+      const extracted = await call('post', extract, cookie, {}).expect(200);
+      documented(extract, 'post', extracted);
+      // 질문별 최신 답변만 처리한다.
+      expect(extracted.body.interviews).toEqual([
+        { id: role, extractStatus: 'DONE' },
+        { id: story, extractStatus: 'DONE' },
+      ]);
+      expect(extracted.body.candidates).toEqual({
+        experiences: [
+          {
+            experienceType: 'CAREER',
+            title: '조리 보조',
+            organizationName: '학교 급식실',
+            periodRange: 'OVER_10Y',
+            description: '배식, 뒷정리',
+            skills: null,
+            categoryItemCode: 'PREF_TASK_MEAL',
+            interviewId: role,
+          },
+        ],
+        answers: [
+          {
+            itemCode: 'LIFE_EXP_COOKING',
+            level: 1,
+            textValue: null,
+            interviewId: story,
+          },
+        ],
+      });
+      const state = await call('get', me + '/interview', cookie).expect(200);
+      expect(
+        state.body.speakingQuestions.map(
+          (q: { extractStatus: string | null }) => q.extractStatus,
+        ),
+      ).toEqual(['DONE', 'DONE', null]);
+
+      // 모두 DONE이면 다시 부르지 않는다.
+      llm.json.mockClear();
+      const again = await call('post', extract, cookie).expect(200);
+      expect(again.body.interviews).toEqual([]);
+      expect(llm.json).not.toHaveBeenCalled();
+
+      // 남의 인터뷰 ID가 섞이면 404
+      const other = await persona();
+      await call('put', me + '/consents', other.cookie, {
+        aiProcessing: true,
+      }).expect(200);
+      const foreign = await call('post', extract, other.cookie, {
+        interviewIds: [role],
+      }).expect(404);
+      documented(extract, 'post', foreign);
+
+      // ID를 지정하면 DONE도 다시 추출하고, 실패하면 FAILED로 남긴다.
+      llm.json.mockRejectedValueOnce(upstreamError());
+      const failed = await call('post', extract, cookie, {
+        interviewIds: [role],
+      }).expect(502);
+      documented(extract, 'post', failed);
+      expect(failed.body).toMatchObject({
+        code: 'UPSTREAM_ERROR',
+        details: { retryable: true },
+      });
+      const [row] = await db
+        .select({ extractStatus: seniorInterview.extractStatus })
+        .from(seniorInterview)
+        .where(eq(seniorInterview.id, Number(role)));
+      expect(row.extractStatus).toBe('FAILED');
+
+      const duplicated = await call('post', extract, cookie, {
+        interviewIds: [role, role],
+      }).expect(422);
+      documented(extract, 'post', duplicated);
+    });
+
+    it('uploads evidence, runs OCR and attaches the photo to experiences', async () => {
+      const { cookie, memberId } = await persona();
+      const upload = me + '/evidence-files';
+      const png = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from('png-body-' + memberId),
+      ]);
+      const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 body', 'latin1');
+      const send = (
+        file: Buffer | null,
+        fields: Record<string, string> = { docType: 'LICENSE' },
+        who = cookie,
+      ) => {
+        let req = http().post(upload).set('Cookie', who);
+        for (const [key, value] of Object.entries(fields))
+          req = req.field(key, value);
+        return file ? req.attach('file', file, { filename: 'photo.jpg' }) : req;
+      };
+      const stored = (fileKey: string) =>
+        join(storageDir, String(memberId), `${fileKey}.bin`);
+
+      // 형식·크기·입력 오류
+      const pdf = await send(Buffer.from('%PDF-1.7')).expect(415);
+      documented(upload, 'post', pdf);
+      expect(pdf.body.code).toBe('UNSUPPORTED_FILE_TYPE');
+      const noFile = await send(null).expect(422);
+      documented(upload, 'post', noFile);
+      expect(fieldOf(noFile)).toBe('file');
+      expect(fieldOf(await send(png, { docType: 'DIPLOMA' }).expect(422))).toBe(
+        'docType',
+      );
+      const big = await send(
+        Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)]),
+      ).expect(413);
+      documented(upload, 'post', big);
+      expect(big.body.code).toBe('FILE_TOO_LARGE');
+      expect(ocr.recognize).not.toHaveBeenCalled();
+
+      // 업로드와 OCR 후보
+      ocr.recognize.mockResolvedValueOnce([
+        { text: '요양보호사 1급 자격증', confidence: 0.99 },
+        { text: '취득일 2018년 5월 10일', confidence: 0.6 },
+        { text: '대전광역시장', confidence: 0.95 },
+      ]);
+      const first = await send(png).expect(201);
+      documented(upload, 'post', first);
+      expect(first.body.fileKey).toMatch(/^ev_[0-9a-f]{32}$/);
+      expect(first.body.ocr).toEqual({
+        status: 'DONE',
+        candidate: {
+          experienceType: 'LICENSE',
+          title: '요양보호사 1급',
+          organizationName: '대전광역시장',
+          acquiredYear: 2018,
+          periodNote: null,
+        },
+        lowConfidenceFields: ['acquiredYear'],
+        rawText: '요양보호사 1급 자격증\n취득일 2018년 5월 10일\n대전광역시장',
+      });
+      expect(ocr.recognize).toHaveBeenCalledWith(png, 'image/png');
+      expect(readFileSync(stored(first.body.fileKey))).toEqual(png);
+
+      // OCR이 실패해도 업로드는 성공, ocr=false면 건너뛴다.
+      ocr.recognize.mockRejectedValueOnce(upstreamTimeout());
+      const failed = await send(png).expect(201);
+      expect(failed.body.ocr).toEqual({
+        status: 'FAILED',
+        candidate: null,
+        lowConfidenceFields: [],
+        rawText: null,
+      });
+      ocr.recognize.mockClear();
+      const skipped = await send(png, {
+        docType: 'CAREER',
+        ocr: 'false',
+      }).expect(201);
+      expect(skipped.body.ocr.status).toBe('SKIPPED');
+      // WEBP는 CLOVA가 받지 않으므로 부르지 않고 FAILED
+      const photo = await send(webp, { docType: 'EDUCATION' }).expect(201);
+      expect(photo.body.ocr.status).toBe('FAILED');
+      expect(ocr.recognize).not.toHaveBeenCalled();
+
+      // 재시도
+      const retry = (fileKey: string, who = cookie) =>
+        http().post(`${upload}/${fileKey}/ocr`).set('Cookie', who);
+      const retryPath = upload + '/{fileKey}/ocr';
+      ocr.recognize.mockResolvedValueOnce([
+        { text: '경력증명서', confidence: 0.99 },
+        { text: '직위: 조리원', confidence: 0.9 },
+      ]);
+      const again = await retry(skipped.body.fileKey).expect(200);
+      documented(retryPath, 'post', again);
+      expect(again.body.ocr.candidate).toMatchObject({
+        experienceType: 'CAREER',
+        title: '조리원',
+      });
+      ocr.recognize.mockRejectedValueOnce(upstreamError());
+      const broken = await retry(skipped.body.fileKey).expect(502);
+      documented(retryPath, 'post', broken);
+      const webpRetry = await retry(photo.body.fileKey).expect(415);
+      documented(retryPath, 'post', webpRetry);
+      const other = await persona();
+      const missing = await retry(first.body.fileKey, other.cookie).expect(404);
+      documented(retryPath, 'post', missing);
+      await retry('..%2F..%2Fetc').expect(404);
+      await retry('not-a-key').expect(404);
+
+      // 경험에 붙이기
+      const attach = (fileKey: string, who = cookie) =>
+        call('post', me + '/experiences', who, {
+          experiences: [
+            {
+              experienceType: 'LICENSE',
+              title: '요양보호사 1급',
+              acquiredYear: 2018,
+              fileKey,
+              source: 'OCR',
+            },
+          ],
+        });
+      const created = await attach(first.body.fileKey).expect(201);
+      const experience = created.body.experiences[0];
+      expect(experience).toMatchObject({ hasFile: true, source: 'OCR' });
+      // 이미 붙은 파일, 남의 파일은 다시 붙일 수 없다.
+      expect(fieldOf(await attach(first.body.fileKey).expect(422))).toBe(
+        'experiences[0].fileKey',
+      );
+      await attach(first.body.fileKey, other.cookie).expect(422);
+      // 만료된 파일도 붙일 수 없고, 다음 업로드 때 지운다.
+      const metaPath = join(
+        storageDir,
+        String(memberId),
+        `${failed.body.fileKey}.json`,
+      );
+      const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+      meta.createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+      writeFileSync(metaPath, JSON.stringify(meta));
+      await attach(failed.body.fileKey).expect(422);
+
+      // 사진 보기
+      const filePath = `${me}/experiences/${experience.id}/file`;
+      const file = await http()
+        .get(filePath)
+        .set('Cookie', cookie)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(file.headers['content-type']).toBe('image/png');
+      expect(file.headers['cache-control']).toBe('private, no-store');
+      expect(file.body).toEqual(png);
+      expect(
+        paths[me + '/experiences/{id}/file'].get!.responses[200],
+      ).toBeDefined();
+      await http().get(filePath).set('Cookie', other.cookie).expect(404);
+
+      // 사진 교체: 이전 파일은 지운다.
+      const replace = await send(png, {
+        docType: 'LICENSE',
+        ocr: 'false',
+      }).expect(201);
+      expect(existsSync(stored(failed.body.fileKey))).toBe(false);
+      const replaced = await call(
+        'patch',
+        `${me}/experiences/${experience.id}`,
+        cookie,
+        { fileKey: replace.body.fileKey },
+      ).expect(200);
+      expect(replaced.body.experience.hasFile).toBe(true);
+      expect(existsSync(stored(first.body.fileKey))).toBe(false);
+      expect(existsSync(stored(replace.body.fileKey))).toBe(true);
+      // 같은 파일을 다시 보내면 그대로 둔다.
+      await call('patch', `${me}/experiences/${experience.id}`, cookie, {
+        fileKey: replace.body.fileKey,
+      }).expect(200);
+      expect(existsSync(stored(replace.body.fileKey))).toBe(true);
+
+      // 사진 떼기와 경험 삭제
+      const detached = await call(
+        'patch',
+        `${me}/experiences/${experience.id}`,
+        cookie,
+        { fileKey: null },
+      ).expect(200);
+      expect(detached.body.experience.hasFile).toBe(false);
+      expect(existsSync(stored(replace.body.fileKey))).toBe(false);
+      await http().get(filePath).set('Cookie', cookie).expect(404);
+
+      const second = await attach(skipped.body.fileKey).expect(201);
+      await call(
+        'delete',
+        `${me}/experiences/${second.body.experiences[0].id}`,
+        cookie,
+      ).expect(200);
+      expect(existsSync(stored(skipped.body.fileKey))).toBe(false);
     });
 
     it('creates or links the profile on the first name save', async () => {

@@ -1,0 +1,8 @@
+- 프로필 인터뷰 LLM API 2개를 추가했다. 추가 질문(`interview/follow-up`)은 저장 없이 질문 하나를 만들고, 추출(`interviews/extract`)은 질문별 최신 답변을 한 번에 넘겨 경력·응답 후보를 받은 뒤 계약을 벗어난 값을 null로 바꾸거나 후보를 버린다. OpenAI 호출은 fetch와 구조화 출력(json_schema)으로 하고 20초 동안 DB 트랜잭션을 잡지 않는다.
+- 실제 OpenAI 키로는 아직 호출하지 않았다. e2e는 OpenAiClient를 대체해 상태 코드·스키마·DONE/FAILED 전환을 확인했다. 오류의 retryable은 기존 오류 형식에 맞춰 details 안에 둔다.
+- 키를 .env에 넣고 gpt-5-mini로 실제 응답 품질과 20초 안쪽 응답 시간을 확인한다. dev 배포 전에 infra에서 OPENAI_API_KEY를 Parameter Store와 Compose secret으로 넣어야 한다.
+- 증빙 사진 API 3개를 추가했다. 업로드는 파일 앞부분으로 형식을 확인해 저장소에 넣고 CLOVA OCR 줄을 규칙으로 후보에 옮긴다. 업로드 상태는 DB에 두지 않고, 경험의 file_url이 가리키면 붙은 것으로 본다. 경험 생성·수정·삭제에서 fileKey를 붙이고 바꾸고 떼며 이전 파일은 커밋 뒤 지운다.
+- 저장소는 로컬 디스크 구현만 있다. dev 컨테이너는 볼륨이 없으면 재배포 때 사진이 사라지고, Nginx 업로드 한도도 1MB라 dev에서는 아직 10MB 사진을 받을 수 없다. CLOVA 실제 키로는 호출하지 않았고 e2e는 OCR 클라이언트를 대체했다.
+- infra에 CLOVA 키 주입, 증빙 볼륨, client_max_body_size 10m를 추가한다. 실제 자격증 사진으로 후보 규칙을 다듬고, 필요하면 OCR 텍스트를 LLM으로 정리하는 방안을 검토한다.
+- 실제 OpenAI(gpt-5-mini)로 확인했다. 기본 추론 강도는 추출이 20초를 넘겨 low를 기본값으로 두었다. low에서 추가 질문 2~5초, 답변 3개 추출 11~17초로 20초 제한에 가깝다. 자주 넘기면 명세 9장 5번대로 비동기 추출로 바꾼다.
+- 실제 CLOVA OCR로 가상 자격증(PNG)과 기울고 흐린 수료증 사진(JPEG)을 확인했다. 인식 1.1~1.3초, 모든 줄을 읽었다. 수료증에서 "교육과정명 :" 라벨과 "관장" 직함이 후보에 남아 라벨·직함을 떼도록 고쳤다. Secret Key 끝의 =가 빠지면 0002 Secret validate failed가 난다.
