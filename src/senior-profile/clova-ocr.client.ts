@@ -56,8 +56,19 @@ export class ClovaOcrClient {
       throw upstreamError();
     }
     if (!response.ok) {
-      await response.body?.cancel();
-      this.logger.error(`CLOVA OCR responded ${response.status}`);
+      // CLOVA 오류 코드(예: 0002 Secret validate failed)만 남기고 본문의 다른 내용은 남기지 않는다.
+      const code = await response
+        .json()
+        .then((body: { code?: unknown }) =>
+          typeof body?.code === 'string' &&
+          /^[0-9A-Za-z_-]{1,20}$/.test(body.code)
+            ? body.code
+            : 'unknown',
+        )
+        .catch(() => 'unknown');
+      this.logger.error(
+        `CLOVA OCR responded ${response.status} (code ${code})`,
+      );
       throw upstreamError();
     }
     try {
