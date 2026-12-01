@@ -43,7 +43,7 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
       paths: ReturnType<typeof createApiDocument>['paths'];
     const members: number[] = [];
     // 실제 OpenAI를 부르지 않고 응답을 정해 둔다.
-    const llm = { json: vi.fn() };
+    const llm = { json: vi.fn(), transcribe: vi.fn() };
     // 실제 CLOVA를 부르지 않고, 사진은 임시 폴더에 저장한다.
     const ocr = { recognize: vi.fn() };
     const storageDir = mkdtempSync(join(tmpdir(), 'jobdam-evidence-'));
@@ -670,6 +670,87 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
         interviewIds: [role, role],
       }).expect(422);
       documented(extract, 'post', duplicated);
+    });
+
+    it('transcribes a spoken answer without storing it', async () => {
+      const { cookie } = await persona();
+      const path = me + '/interview/transcribe';
+      const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86]);
+      const send = (
+        file: Buffer | null,
+        fields: Record<string, string> = {},
+        who = cookie,
+      ) => {
+        let req = http().post(path).set('Cookie', who);
+        for (const [key, value] of Object.entries(fields))
+          req = req.field(key, value);
+        return file
+          ? req.attach('file', file, { filename: 'answer.webm' })
+          : req;
+      };
+
+      // AI 동의 전에는 OpenAI를 부르지 않는다.
+      const blocked = await send(webm).expect(403);
+      documented(path, 'post', blocked);
+      expect(blocked.body.code).toBe('CONSENT_REQUIRED');
+      await call('put', me + '/consents', cookie, {
+        aiProcessing: true,
+      }).expect(200);
+
+      // 입력·형식·크기 오류
+      const noFile = await send(null, { questionCode: 'ROLE' }).expect(422);
+      documented(path, 'post', noFile);
+      expect(fieldOf(noFile)).toBe('file');
+      const badCode = await send(webm, { questionCode: 'HOBBY' }).expect(422);
+      documented(path, 'post', badCode);
+      expect(fieldOf(badCode)).toBe('questionCode');
+      const pdf = await send(Buffer.from('%PDF-1.7')).expect(415);
+      documented(path, 'post', pdf);
+      expect(pdf.body.code).toBe('UNSUPPORTED_FILE_TYPE');
+      const big = await send(
+        Buffer.concat([webm, Buffer.alloc(10 * 1024 * 1024)]),
+      ).expect(413);
+      documented(path, 'post', big);
+      expect(big.body.code).toBe('FILE_TOO_LARGE');
+      expect(llm.transcribe).not.toHaveBeenCalled();
+
+      // 정상 변환: 질문 문구를 prompt로 넘기고 결과를 그대로 돌려준다.
+      const example = paths[path].post!.responses['200'] as ResponseObject;
+      const expected = (
+        example.content!['application/json'].schema as SchemaObject
+      ).example as { text: string };
+      llm.transcribe.mockResolvedValueOnce(expected.text);
+      const ok = await send(webm, { questionCode: 'ROLE' }).expect(200);
+      documented(path, 'post', ok);
+      expect(ok.body).toEqual(expected);
+      expect(ok.headers['cache-control']).toBe('no-store');
+      expect(llm.transcribe).toHaveBeenCalledWith(webm, 'audio/webm', {
+        prompt: '예전에는 어떤 일을 하셨나요?',
+        timeoutMs: 30_000,
+      });
+
+      // 말소리가 없으면 빈 문자열, questionCode 없이도 된다.
+      llm.transcribe.mockResolvedValueOnce('');
+      const silent = await send(webm).expect(200);
+      documented(path, 'post', silent);
+      expect(silent.body).toEqual({ text: '' });
+      expect(llm.transcribe).toHaveBeenLastCalledWith(webm, 'audio/webm', {
+        prompt: undefined,
+        timeoutMs: 30_000,
+      });
+
+      // 업스트림 실패는 다시 시도할 수 있다고 알린다.
+      llm.transcribe.mockRejectedValueOnce(upstreamError());
+      const failed = await send(webm).expect(502);
+      documented(path, 'post', failed);
+      expect(failed.body).toMatchObject({
+        code: 'UPSTREAM_ERROR',
+        details: { retryable: true },
+      });
+      llm.transcribe.mockRejectedValueOnce(upstreamTimeout());
+      const late = await send(webm).expect(504);
+      documented(path, 'post', late);
+      expect(late.body.code).toBe('UPSTREAM_TIMEOUT');
     });
 
     it('uploads evidence, runs OCR and attaches the photo to experiences', async () => {

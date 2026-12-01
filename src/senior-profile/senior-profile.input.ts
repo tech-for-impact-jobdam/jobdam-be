@@ -12,6 +12,7 @@ import {
   type EvidenceDocType,
 } from './evidence-ocr.js';
 import { isFileKey } from './evidence-storage.js';
+import { AUDIO_MAX_BYTES } from './audio.js';
 import {
   answersBody,
   basicInfoBody,
@@ -24,7 +25,7 @@ import {
   regionsBody,
   SELF_ANSWER_SOURCES,
   SELF_EXPERIENCE_SOURCES,
-  type SPEAKING_QUESTIONS,
+  SPEAKING_QUESTIONS,
 } from './senior-profile.contract.js';
 
 export const notFound = () =>
@@ -270,8 +271,11 @@ export function experienceId(value: string) {
   return Number(value);
 }
 
-export const fileTooLarge = () =>
-  new AuthError(413, 'FILE_TOO_LARGE', '사진은 10MB 이하로 올려 주세요.');
+export const fileTooLarge = (message = '사진은 10MB 이하로 올려 주세요.') =>
+  new AuthError(413, 'FILE_TOO_LARGE', message);
+export const AUDIO_TOO_LARGE = '녹음은 10MB 이하로 올려 주세요.';
+export const AUDIO_UNSUPPORTED =
+  'WEBM·MP4(M4A)·WAV·MP3·OGG 녹음만 올릴 수 있습니다.';
 export const unsupportedFileType = (
   message = 'JPG·PNG·WEBP·HEIC 사진만 올릴 수 있습니다.',
 ) => new AuthError(415, 'UNSUPPORTED_FILE_TYPE', message);
@@ -294,6 +298,27 @@ export function readEvidenceUpload(
     data: file.buffer,
     docType: raw.docType as EvidenceDocType,
     ocr: raw.ocr !== 'false',
+  };
+}
+
+/** 말하기 답변 녹음과 선택 텍스트 파트(questionCode)를 읽는다. 녹음은 메모리에만 둔다. */
+export function readTranscribeRequest(
+  file: { buffer: Buffer; size: number } | undefined,
+  body: unknown,
+) {
+  const raw = (body ?? {}) as Record<string, unknown>;
+  for (const key of Object.keys(raw)) if (key !== 'questionCode') invalid(key);
+  if (!file) invalid('file', '녹음을 1개 올려 주세요.');
+  if (file.size > AUDIO_MAX_BYTES) throw fileTooLarge(AUDIO_TOO_LARGE);
+  if (
+    raw.questionCode !== undefined &&
+    !(SPEAKING_QUESTIONS as readonly unknown[]).includes(raw.questionCode)
+  )
+    invalid('questionCode');
+  return {
+    data: file.buffer,
+    questionCode: raw.questionCode as
+      (typeof SPEAKING_QUESTIONS)[number] | undefined,
   };
 }
 

@@ -40,9 +40,13 @@ import {
   readFollowUpRequest,
   readInterview,
   readRegions,
+  readTranscribeRequest,
   readTypeFilter,
 } from './senior-profile.input.js';
-import { EvidenceUploadInterceptor } from './evidence-upload.interceptor.js';
+import {
+  AudioUploadInterceptor,
+  EvidenceUploadInterceptor,
+} from './upload.interceptor.js';
 import { SeniorProfileService } from './senior-profile.service.js';
 import {
   AnswersDocs,
@@ -62,6 +66,7 @@ import {
   ProfileDocs,
   QuestionsDocs,
   RegionsDocs,
+  TranscribeDocs,
   WorkRegionDocs,
 } from './senior-profile.swagger.js';
 
@@ -176,6 +181,28 @@ export class SeniorProfileController {
   followUp(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     this.profiles.assertSenior(req.user);
     return this.profiles.followUp(req.user, readFollowUpRequest(body));
+  }
+
+  @Post('seniors/me/interview/transcribe')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(AudioUploadInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiIncludeEndpoint()
+  @ApiOperation({
+    summary: '말하기 답변 녹음을 글자로 변환 (저장 안 함, AI 동의 필요)',
+  })
+  @TranscribeDocs()
+  transcribe(
+    @Req() req: AuthenticatedRequest,
+    @UploadedFile() file: { buffer: Buffer; size: number } | undefined,
+    @Body() body: unknown,
+  ) {
+    this.profiles.assertSenior(req.user);
+    return this.profiles.transcribe(
+      req.user,
+      readTranscribeRequest(file, body),
+    );
   }
 
   @Post('seniors/me/interviews/extract')

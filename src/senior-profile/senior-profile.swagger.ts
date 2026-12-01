@@ -9,6 +9,7 @@ import {
 import { EXPERIENCE_TYPES } from '../db/enums.js';
 import { idSchema, objectSchema } from '../org-jobs/org-jobs.contract.js';
 import * as contract from './senior-profile.contract.js';
+import { AUDIO_TOO_LARGE, AUDIO_UNSUPPORTED } from './senior-profile.input.js';
 
 const str: SchemaObject = { type: 'string' };
 const errorInfo = {
@@ -25,8 +26,11 @@ const errorInfo = {
 } as const;
 type Status = keyof typeof errorInfo;
 
-function error(status: Status, codes: string[] = [errorInfo[status][0]]) {
-  const [, message] = errorInfo[status];
+function error(
+  status: Status,
+  codes: string[] = [errorInfo[status][0]],
+  message: string = errorInfo[status][1],
+) {
   const details =
     status === 422
       ? objectSchema({
@@ -272,6 +276,23 @@ export const EvidenceUploadDocs = () =>
       201,
       '사진을 저장하고 글자 인식 후보를 돌려줍니다. 후보와 인식 결과는 저장하지 않습니다. 글자 인식이 실패해도 업로드는 성공이고 ocr.status가 FAILED입니다. expiresAt까지 경험에 붙이지 않으면 지웁니다.',
       contract.evidenceUploadResponse,
+    ),
+  );
+export const TranscribeDocs = () =>
+  applyDecorators(
+    ApiBody({ required: true, schema: contract.transcribeBody }),
+    error(401),
+    error(403, ['FORBIDDEN', 'CONSENT_REQUIRED']),
+    error(409),
+    error(413, undefined, AUDIO_TOO_LARGE),
+    error(415, undefined, AUDIO_UNSUPPORTED),
+    error(422),
+    error(502),
+    error(504),
+    ok(
+      200,
+      '녹음을 글자로 바꿔 돌려줍니다. 녹음과 결과는 저장하지 않습니다. text가 빈 문자열이면 말소리를 알아듣지 못한 것이라 다시 녹음하도록 안내합니다. 502·504면 다시 시도하거나 글자로 입력하게 합니다.',
+      contract.transcribeResponse,
     ),
   );
 export const EvidenceOcrDocs = () =>

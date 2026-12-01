@@ -760,3 +760,32 @@ export const evidenceOcrResponse = withExample(
     ocr: ocrExample,
   },
 );
+
+export const transcribeBody: SchemaObject = {
+  type: 'object',
+  required: ['file'],
+  properties: {
+    file: {
+      type: 'string',
+      format: 'binary',
+      description:
+        '말하기 답변 녹음 1개, 10MB 이하. WEBM·MP4(M4A)·WAV·MP3·OGG. 형식은 파일 내용으로 확인합니다. MediaRecorder 기본 형식을 그대로 보내면 됩니다.',
+    },
+    questionCode: {
+      ...enumeration(SPEAKING_QUESTIONS),
+      description:
+        '답한 말하기 질문. 보내면 질문 문구를 함께 넘겨 인식을 돕습니다.',
+    },
+  },
+};
+
+export const transcribeResponse = withExample(
+  objectSchema({
+    text: {
+      type: 'string',
+      description:
+        '앞뒤 공백을 지운 인식 결과. 말소리를 알아듣지 못하면 빈 문자열입니다.',
+    },
+  }),
+  { text: '학교 급식실에서 십 년 넘게 조리 보조로 일했어요.' },
+);

@@ -29,7 +29,9 @@ import {
   followUpSchema,
   readExtract,
   readFollowUp,
+  SPEAKING_QUESTION_TEXT,
 } from './interview-ai.js';
+import { sniffAudioType, TRANSCRIBE_TIMEOUT_MS } from './audio.js';
 import { ClovaOcrClient, OCR_FORMATS } from './clova-ocr.client.js';
 import {
   EVIDENCE_TTL_MS,
@@ -62,8 +64,10 @@ import {
   readExperiencePatch,
   type readEvidenceUpload,
   todayKst,
+  AUDIO_UNSUPPORTED,
   unsupportedFileType,
   type readFollowUpRequest,
+  type readTranscribeRequest,
   type readInterview,
   type readRegions,
 } from './senior-profile.input.js';
@@ -837,6 +841,28 @@ export class SeniorProfileService {
       timeoutMs: FOLLOW_UP_TIMEOUT_MS,
     });
     return { followUpQuestion: readFollowUp(output) };
+  }
+
+  /**
+   * 말하기 답변 녹음을 텍스트로 바꾼다. 녹음과 결과는 저장하지 않는다.
+   * 외부 호출이 길어질 수 있어 트랜잭션 밖에서 부른다.
+   */
+  async transcribe(
+    user: User,
+    input: ReturnType<typeof readTranscribeRequest>,
+  ) {
+    const profile = await this.requireProfile(this.db, user);
+    if (profile.aiConsentAt === null) throw consentRequired();
+    const contentType = sniffAudioType(input.data);
+    if (!contentType) throw unsupportedFileType(AUDIO_UNSUPPORTED);
+    const text = await this.llm.transcribe(input.data, contentType, {
+      // 질문 문구를 함께 주면 짧은 답변의 낱말을 더 잘 알아듣는다.
+      prompt: input.questionCode
+        ? SPEAKING_QUESTION_TEXT[input.questionCode]
+        : undefined,
+      timeoutMs: TRANSCRIBE_TIMEOUT_MS,
+    });
+    return { text };
   }
 
   /** 답변 원문에서 경력·응답 후보를 뽑는다. 후보는 저장하지 않는다 (명세 5.5). */

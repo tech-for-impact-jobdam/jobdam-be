@@ -29,7 +29,7 @@
 
 증빙 사진 업로드(`POST /v1/seniors/me/evidence-files`)는 사진을 `EVIDENCE_STORAGE_DIR`(기본 `./storage/evidence`)에 저장하고 CLOVA OCR로 글자를 인식합니다. 글자 인식을 쓰려면 `.env`에 `CLOVA_OCR_INVOKE_URL`과 `CLOVA_OCR_SECRET`을 넣으세요. 값이 없어도 업로드는 되고 `ocr.status`만 `FAILED`가 됩니다.
 
-프로필 인터뷰의 추가 질문·경력 추출 API(`POST /v1/seniors/me/interview/follow-up`, `POST /v1/seniors/me/interviews/extract`)는 OpenAI를 부릅니다. `.env`에 `OPENAI_API_KEY`를 넣고, 모델을 바꿀 때만 `OPENAI_MODEL`(기본 `gpt-5-mini`)을 지정하세요. 키가 없으면 두 API만 `502 UPSTREAM_ERROR`를 반환합니다.
+프로필 인터뷰의 추가 질문·경력 추출·음성 인식 API(`POST /v1/seniors/me/interview/follow-up`, `POST /v1/seniors/me/interviews/extract`, `POST /v1/seniors/me/interview/transcribe`)는 OpenAI를 부릅니다. `.env`에 `OPENAI_API_KEY`를 넣고, 모델을 바꿀 때만 `OPENAI_MODEL`(기본 `gpt-5-mini`)을 지정하세요. 음성 인식 모델은 `OPENAI_STT_MODEL`(선택, 기본 `gpt-4o-mini-transcribe`)로 바꿉니다. 키가 없으면 세 API만 `502 UPSTREAM_ERROR`를 반환합니다.
 
 recommendation 연결과 로컬 환경변수는 [recommendation 안내](docs/recommendation.md)를 참고하세요. `GET /api/health/recommendation`으로 BE → recommendation 통신을 확인합니다.
 
