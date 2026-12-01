@@ -1023,6 +1023,8 @@ export const jobAssignment = mysqlTable(
     proposedBy: ref('proposed_by'),
     /** 시니어에게 제안한 시각. NULL 허용 */
     proposedAt: datetime('proposed_at').default(sql`CURRENT_TIMESTAMP`),
+    /** 시니어가 제안에 응답해야 하는 기한. 제안 전에는 NULL */
+    responseDeadline: datetime('response_deadline'),
     respondedAt: datetime('responded_at'),
     /** 시니어 거절 사유 코드 (ASSIGNMENT_REJECT_REASONS). 거절 전에는 NULL */
     rejectReason: varchar('reject_reason', {
@@ -1046,6 +1048,7 @@ export const jobAssignment = mysqlTable(
     unique('uk_job_assignment_active_senior').on(t.activeSeniorId),
     index('idx_job_assignment_job_status').on(t.jobId, t.status),
     index('idx_job_assignment_senior_status').on(t.seniorProfileId, t.status),
+    index('idx_job_assignment_status_deadline').on(t.status, t.responseDeadline),
     foreignKey({
       name: 'fk_job_assignment_senior',
       columns: [t.seniorProfileId],
