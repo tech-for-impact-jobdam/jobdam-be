@@ -122,21 +122,20 @@ describe('RecommendationClient', () => {
     });
   });
 
-  it('surfaces the recommendation algorithm readiness error', async () => {
+  it('accepts a mock matching response', async () => {
     vi.stubEnv('RECOMMENDATION_BASE_URL', 'http://recommendation:8000');
     vi.stubEnv('RECOMMENDATION_API_KEY', '');
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
-        Response.json(
-          {
-            detail: {
-              code: 'MATCHING_ALGORITHM_NOT_READY',
-              message: 'Matching check algorithm is not implemented.',
-            },
-          },
-          { status: 501 },
-        ),
+        Response.json({
+          runId: 15,
+          recruitmentId: 101,
+          operation: 'CHECK',
+          mock: true,
+          algorithmVersion: 'mock-v1',
+          candidates: [],
+        }),
       ),
     );
 
@@ -147,6 +146,13 @@ describe('RecommendationClient', () => {
         seniors: [{ id: 12, values: {} }],
         jobs: [{ id: 31, values: {} }],
       }),
-    ).rejects.toThrow('Matching check algorithm is not implemented.');
+    ).resolves.toEqual({
+      runId: 15,
+      recruitmentId: 101,
+      operation: 'CHECK',
+      mock: true,
+      algorithmVersion: 'mock-v1',
+      candidates: [],
+    });
   });
 });
