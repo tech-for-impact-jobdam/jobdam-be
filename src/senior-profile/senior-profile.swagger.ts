@@ -17,7 +17,11 @@ const errorInfo = {
   403: ['FORBIDDEN', '시니어 계정이 필요합니다.'],
   404: ['NOT_FOUND', '대상을 찾을 수 없습니다.'],
   409: ['PROFILE_NOT_CREATED', '이름을 먼저 저장해 프로필을 만들어 주세요.'],
+  413: ['FILE_TOO_LARGE', '사진은 10MB 이하로 올려 주세요.'],
+  415: ['UNSUPPORTED_FILE_TYPE', 'JPG·PNG·WEBP·HEIC 사진만 올릴 수 있습니다.'],
   422: ['VALIDATION_ERROR', '입력한 값을 확인해 주세요.'],
+  502: ['UPSTREAM_ERROR', 'AI 응답을 받지 못했습니다. 다시 시도해 주세요.'],
+  504: ['UPSTREAM_TIMEOUT', 'AI 응답이 늦어지고 있습니다. 다시 시도해 주세요.'],
 } as const;
 type Status = keyof typeof errorInfo;
 
@@ -31,7 +35,9 @@ function error(status: Status, codes: string[] = [errorInfo[status][0]]) {
             items: objectSchema({ field: str, reason: str }),
           },
         })
-      : { type: 'object', additionalProperties: true };
+      : status === 502 || status === 504
+        ? objectSchema({ retryable: { type: 'boolean', enum: [true] } })
+        : { type: 'object', additionalProperties: true };
   return ApiResponse({
     status,
     description: codes.length > 1 ? codes.join(' · ') : message,
@@ -55,7 +61,9 @@ function error(status: Status, codes: string[] = [errorInfo[status][0]]) {
                   },
                 ],
               }
-            : {},
+            : status === 502 || status === 504
+              ? { retryable: true }
+              : {},
         requestId: 'req_example_01',
       },
     },
@@ -165,6 +173,39 @@ export const InterviewCreateDocs = () =>
       contract.interviewCreatedResponse,
     ),
   );
+export const FollowUpDocs = () =>
+  applyDecorators(
+    body(contract.followUpBody),
+    error(401),
+    error(403, ['FORBIDDEN', 'CONSENT_REQUIRED']),
+    error(400),
+    error(409),
+    error(422),
+    error(502),
+    error(504),
+    ok(
+      200,
+      '추가 질문 하나를 만들고 저장하지 않습니다. 더 물을 것이 없거나 turns가 2건이면 null입니다. 502·504면 추가 질문 없이 다음으로 넘어갑니다.',
+      contract.followUpResponse,
+    ),
+  );
+export const ExtractDocs = () =>
+  applyDecorators(
+    ApiBody({ required: false, schema: contract.extractBody }),
+    error(401),
+    error(403, ['FORBIDDEN', 'CONSENT_REQUIRED']),
+    error(400),
+    error(404),
+    error(409),
+    error(422),
+    error(502),
+    error(504),
+    ok(
+      200,
+      '원문에서 경력·응답 후보를 뽑고 후보는 저장하지 않습니다. 처리한 답변은 DONE, 실패하면 FAILED가 되고 502·504를 돌려줍니다. 처리할 답변이 없으면 빈 배열입니다. 20초 제한.',
+      contract.extractResponse,
+    ),
+  );
 export const ExperienceListDocs = () =>
   applyDecorators(
     ApiQuery({
@@ -217,4 +258,56 @@ export const ExperienceRemoveDocs = () =>
     error(404),
     error(409),
     ok(200, '경험을 삭제합니다.', contract.completenessResponse),
+  );
+
+export const EvidenceUploadDocs = () =>
+  applyDecorators(
+    ApiBody({ required: true, schema: contract.evidenceUploadBody }),
+    ...login,
+    error(409),
+    error(413),
+    error(415),
+    error(422),
+    ok(
+      201,
+      '사진을 저장하고 글자 인식 후보를 돌려줍니다. 후보와 인식 결과는 저장하지 않습니다. 글자 인식이 실패해도 업로드는 성공이고 ocr.status가 FAILED입니다. expiresAt까지 경험에 붙이지 않으면 지웁니다.',
+      contract.evidenceUploadResponse,
+    ),
+  );
+export const EvidenceOcrDocs = () =>
+  applyDecorators(
+    ApiParam({
+      name: 'fileKey',
+      schema: { type: 'string', pattern: '^ev_[0-9a-f]{32}$' },
+      example: 'ev_8f3c1a0b2d4e6f708192a3b4c5d6e7f8',
+    }),
+    ...login,
+    error(404),
+    error(409),
+    error(415, ['UNSUPPORTED_FILE_TYPE']),
+    error(502),
+    error(504),
+    ok(
+      200,
+      '올려 둔 사진으로 글자 인식만 다시 합니다. 본문은 없습니다. 실패하면 502·504, 파일이 없거나 만료됐으면 404, WEBP·HEIC는 415입니다.',
+      contract.evidenceOcrResponse,
+    ),
+  );
+export const EvidenceFileDocs = () =>
+  applyDecorators(
+    idParam,
+    ...login,
+    error(404),
+    error(409),
+    ApiResponse({
+      status: 200,
+      description:
+        '증빙 사진 원본. Content-Type은 저장된 형식이고 Cache-Control은 private, no-store입니다.',
+      content: Object.fromEntries(
+        ['image/jpeg', 'image/png', 'image/webp', 'image/heic'].map((type) => [
+          type,
+          { schema: { type: 'string', format: 'binary' } },
+        ]),
+      ),
+    }),
   );

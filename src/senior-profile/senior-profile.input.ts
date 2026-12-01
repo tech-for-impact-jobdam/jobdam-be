@@ -7,11 +7,19 @@ import {
 import type { seniorExperience, seniorProfile } from '../db/schema.js';
 import { invalid, numericId, validate } from '../org-jobs/org-jobs.input.js';
 import {
+  EVIDENCE_DOC_TYPES,
+  EVIDENCE_MAX_BYTES,
+  type EvidenceDocType,
+} from './evidence-ocr.js';
+import { isFileKey } from './evidence-storage.js';
+import {
   answersBody,
   basicInfoBody,
   consentsBody,
   experiencePatchBody,
   experiencesCreateBody,
+  extractBody,
+  followUpBody,
   interviewBody,
   regionsBody,
   SELF_ANSWER_SOURCES,
@@ -142,6 +150,31 @@ export function readInterview(body: unknown) {
   };
 }
 
+export function readFollowUpRequest(body: unknown) {
+  validate(followUpBody, body, '');
+  const raw = body as {
+    questionCode: (typeof SPEAKING_QUESTIONS)[number];
+    turns: { question: string; answer: string }[];
+  };
+  return {
+    questionCode: raw.questionCode,
+    turns: raw.turns.map((turn) => ({
+      question: turn.question.trim(),
+      answer: turn.answer.trim(),
+    })),
+  };
+}
+
+/** interviewIds를 생략하면 undefined (명세 5.5) */
+export function readExtractRequest(body: unknown) {
+  validate(extractBody, body ?? {}, '');
+  const ids = (body as { interviewIds?: unknown[] } | undefined)?.interviewIds;
+  if (!ids) return undefined;
+  if (new Set(ids).size !== ids.length)
+    invalid('interviewIds', '같은 ID를 두 번 보낼 수 없습니다.');
+  return ids.map((id, i) => numericId(id, `interviewIds[${i}]`));
+}
+
 type ExperienceInsert = typeof seniorExperience.$inferInsert;
 export type ExperienceFields = Partial<
   Pick<
@@ -154,7 +187,7 @@ export type ExperienceFields = Partial<
     | 'description'
     | 'skills'
   >
-> & { categoryItemCode?: string | null };
+> & { categoryItemCode?: string | null; fileKey?: string | null };
 export type ExperienceCreate = ExperienceFields & {
   experienceType: ExperienceType;
   title: string;
@@ -235,4 +268,37 @@ export function experienceId(value: string) {
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))
     throw notFound();
   return Number(value);
+}
+
+export const fileTooLarge = () =>
+  new AuthError(413, 'FILE_TOO_LARGE', '사진은 10MB 이하로 올려 주세요.');
+export const unsupportedFileType = (
+  message = 'JPG·PNG·WEBP·HEIC 사진만 올릴 수 있습니다.',
+) => new AuthError(415, 'UNSUPPORTED_FILE_TYPE', message);
+
+/** multipart 텍스트 파트(docType, ocr)를 읽는다 (명세 7.2). */
+export function readEvidenceUpload(
+  file: { buffer: Buffer; size: number } | undefined,
+  body: unknown,
+) {
+  const raw = (body ?? {}) as Record<string, unknown>;
+  for (const key of Object.keys(raw))
+    if (!['docType', 'ocr'].includes(key)) invalid(key);
+  if (!file) invalid('file', '사진을 1장 올려 주세요.');
+  if (file.size > EVIDENCE_MAX_BYTES) throw fileTooLarge();
+  if (!(EVIDENCE_DOC_TYPES as readonly unknown[]).includes(raw.docType))
+    invalid('docType');
+  if (raw.ocr !== undefined && raw.ocr !== 'true' && raw.ocr !== 'false')
+    invalid('ocr', 'true 또는 false여야 합니다.');
+  return {
+    data: file.buffer,
+    docType: raw.docType as EvidenceDocType,
+    ocr: raw.ocr !== 'false',
+  };
+}
+
+/** 형식이 맞지 않는 키는 존재 여부를 구분하지 않고 404 */
+export function evidenceFileKey(value: string) {
+  if (!isFileKey(value)) throw notFound();
+  return value;
 }
