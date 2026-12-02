@@ -14,6 +14,7 @@ import { OrgSeniorsModule } from './org-seniors/org-seniors.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { RecommendationClient } from './recommendation/recommendation.client.js';
 import { RecommendationController } from './recommendation/recommendation.controller.js';
+import { MatchingModule } from './matching/matching.module.js';
 
 const { ObserveModule, ObserveInstrument: instrument } = createObserveModule();
 const observeEnabled = Boolean(
@@ -45,6 +46,7 @@ export const ObserveInstrument = observeEnabled ? instrument : undefined;
     SeniorOffersModule,
     OrgInquiriesModule,
     OrgSeniorsModule,
+    MatchingModule,
   ],
   controllers: [AppController, RecommendationController],
   providers: [AppService, RecommendationClient],
