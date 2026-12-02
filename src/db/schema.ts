@@ -30,6 +30,8 @@ import {
   ASSIGNMENT_REJECT_REASONS,
   ASSIGNMENT_STATUSES,
   BUSINESS_INQUIRY_STATUSES,
+  COMMUTE_ROUTE_MODES,
+  COMMUTE_STATUSES,
   ELIGIBILITY_STATUSES,
   EXPERIENCE_TYPES,
   INTERVIEW_EXTRACT_STATUSES,
@@ -37,6 +39,9 @@ import {
   JOB_ASSIGNMENT_STATUSES,
   JOB_STATUSES,
   JOB_TIME_SLOTS,
+  MATCHING_FEASIBILITIES,
+  MATCHING_OPERATIONS,
+  MATCHING_RESULT_OUTCOMES,
   MATCHING_RUN_STATUSES,
   MEMBER_ROLES,
   PROFILE_ITEM_COMPARE_RULES,
@@ -44,12 +49,15 @@ import {
   PARTICIPATION_TYPES,
   type ParticipationType,
   PROGRAM_TYPES,
+  RECRUITMENT_STATUSES,
   REQUIREMENT_LEVELS,
   type AnswerSource,
   type ApplicationStatus,
   type AssignmentRejectReason,
   type AssignmentStatus,
   type BusinessInquiryStatus,
+  type CommuteRouteMode,
+  type CommuteStatus,
   type EducationLevel,
   type EligibilityStatus,
   type ExperiencePeriodRange,
@@ -62,12 +70,16 @@ import {
   type JobStatus,
   type JobTimeSlot,
   type MatchingRunStatus,
+  type MatchingFeasibility,
+  type MatchingOperation,
+  type MatchingResultOutcome,
   type MemberRole,
   type PayType,
   type PhoneAuthType,
   type ProfileItemCompareRule,
   type ProfileItemResponseType,
   type ProgramType,
+  type RecruitmentStatus,
   type RequirementLevel,
 } from './enums.js';
 
@@ -918,6 +930,165 @@ export const jobInterest = mysqlTable(
 // 6. 매칭·배정
 // ---------------------------------------------------------------------
 
+/** 기관이 관리하는 모집 단위 */
+export const recruitment = mysqlTable(
+  'recruitment',
+  {
+    id: id(),
+    organizationId: ref('organization_id').notNull(),
+    code: varchar('code', { length: 50 }).notNull(),
+    name: varchar('name', { length: 100 }).notNull(),
+    programType: varchar('program_type', { length: 30 })
+      .$type<ProgramType>()
+      .notNull(),
+    status: varchar('status', { length: 20 })
+      .$type<RecruitmentStatus>()
+      .notNull()
+      .default('OPEN'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('uk_recruitment_organization_code').on(t.organizationId, t.code),
+    index('idx_recruitment_organization_status').on(t.organizationId, t.status),
+    foreignKey({
+      name: 'fk_recruitment_organization',
+      columns: [t.organizationId],
+      foreignColumns: [organization.id],
+    }),
+    check('ck_recruitment_program_type', inList('program_type', PROGRAM_TYPES)),
+    check('ck_recruitment_status', inList('status', RECRUITMENT_STATUSES)),
+  ],
+);
+
+/** 지도 API에서 정규화한 통근 결과 캐시 */
+export const commuteEstimate = mysqlTable(
+  'commute_estimate',
+  {
+    id: id(),
+    originKey: varchar('origin_key', { length: 128 }).notNull(),
+    destinationKey: varchar('destination_key', { length: 128 }).notNull(),
+    routeMode: varchar('route_mode', { length: 20 })
+      .$type<CommuteRouteMode>()
+      .notNull(),
+    departureTime: time('departure_time').notNull(),
+    workDaysHash: varchar('work_days_hash', { length: 128 }).notNull(),
+    provider: varchar('provider', { length: 50 }).notNull(),
+    providerVersion: varchar('provider_version', { length: 50 }).notNull(),
+    status: varchar('status', { length: 20 })
+      .$type<CommuteStatus>()
+      .notNull()
+      .default('SUCCESS'),
+    durationMinutes: int('duration_minutes'),
+    totalWalkMinutes: int('total_walk_minutes'),
+    longestWalkMinutes: int('longest_walk_minutes'),
+    transfers: int('transfers'),
+    stairs: boolean('stairs'),
+    slope: boolean('slope'),
+    routeDetail: json('route_detail').$type<Record<string, unknown>>(),
+    calculatedAt: datetime('calculated_at').notNull(),
+    expiresAt: datetime('expires_at').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('uk_commute_estimate_cache').on(
+      t.originKey,
+      t.destinationKey,
+      t.routeMode,
+      t.departureTime,
+      t.workDaysHash,
+      t.provider,
+      t.providerVersion,
+    ),
+    index('idx_commute_estimate_expiry').on(t.expiresAt),
+    check(
+      'ck_commute_estimate_route_mode',
+      inList('route_mode', COMMUTE_ROUTE_MODES),
+    ),
+    check('ck_commute_estimate_status', inList('status', COMMUTE_STATUSES)),
+  ],
+);
+
+/** 실행과 독립적인 시니어–일자리 조합 계산 캐시 */
+export const matchingCandidate = mysqlTable(
+  'matching_candidate',
+  {
+    id: id(),
+    seniorProfileId: ref('senior_profile_id').notNull(),
+    jobId: ref('job_id').notNull(),
+    commuteEstimateId: ref('commute_estimate_id'),
+    feasibility: varchar('feasibility', { length: 20 })
+      .$type<MatchingFeasibility>()
+      .notNull(),
+    commuteScore: decimal('commute_score', {
+      precision: 5,
+      scale: 2,
+      mode: 'number',
+    }),
+    skillScore: decimal('skill_score', {
+      precision: 5,
+      scale: 2,
+      mode: 'number',
+    }),
+    preferenceScore: decimal('preference_score', {
+      precision: 5,
+      scale: 2,
+      mode: 'number',
+    }),
+    environmentScore: decimal('environment_score', {
+      precision: 5,
+      scale: 2,
+      mode: 'number',
+    }),
+    fitScore: decimal('fit_score', { precision: 5, scale: 2, mode: 'number' }),
+    detail: json('detail').$type<Record<string, unknown>>(),
+    policyVersion: varchar('policy_version', { length: 50 }).notNull(),
+    embeddingModelVersion: varchar('embedding_model_version', {
+      length: 100,
+    }).notNull(),
+    inputHash: varchar('input_hash', { length: 128 }).notNull(),
+    evaluatedAt: datetime('evaluated_at').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('uk_matching_candidate_input').on(
+      t.seniorProfileId,
+      t.jobId,
+      t.policyVersion,
+      t.embeddingModelVersion,
+      t.inputHash,
+    ),
+    unique('uk_matching_candidate_identity').on(
+      t.id,
+      t.seniorProfileId,
+      t.jobId,
+    ),
+    index('idx_matching_candidate_senior').on(t.seniorProfileId),
+    index('idx_matching_candidate_job').on(t.jobId),
+    foreignKey({
+      name: 'fk_matching_candidate_senior',
+      columns: [t.seniorProfileId],
+      foreignColumns: [seniorProfile.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_matching_candidate_job',
+      columns: [t.jobId],
+      foreignColumns: [job.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_matching_candidate_commute',
+      columns: [t.commuteEstimateId],
+      foreignColumns: [commuteEstimate.id],
+    }).onDelete('set null'),
+    check(
+      'ck_matching_candidate_feasibility',
+      inList('feasibility', MATCHING_FEASIBILITIES),
+    ),
+  ],
+);
+
 /** 일괄 최적 매칭 실행 (최초 매칭·재매칭 모두 1행) */
 export const matchingRun = mysqlTable(
   'matching_run',
@@ -926,11 +1097,18 @@ export const matchingRun = mysqlTable(
     organizationId: ref('organization_id').notNull(),
     /** 실행한 실무자 (탈퇴 시 NULL) */
     orgStaffId: ref('org_staff_id'),
+    recruitmentId: ref('recruitment_id').notNull(),
+    /** CHECK | OPTIMIZE | RECOMPUTE */
+    operation: varchar('operation', { length: 20 })
+      .$type<MatchingOperation>()
+      .notNull(),
     /** RUNNING | COMPLETED | FAILED */
     status: varchar('status', { length: 20 })
       .$type<MatchingRunStatus>()
       .notNull()
       .default('RUNNING'),
+    /** 재계산·최적화의 기준 실행. 최초 실행은 NULL */
+    parentRunId: ref('parent_run_id'),
     /** 대상 시니어 수 */
     seniorCount: int('senior_count').notNull().default(0),
     /** 대상 일자리 수 */
@@ -941,6 +1119,12 @@ export const matchingRun = mysqlTable(
   },
   (t) => [
     index('idx_matching_run_org').on(t.organizationId, t.createdAt),
+    index('idx_matching_run_recruitment').on(t.recruitmentId, t.createdAt),
+    unique('uk_matching_run_organization_recruitment_id').on(
+      t.organizationId,
+      t.recruitmentId,
+      t.id,
+    ),
     foreignKey({
       name: 'fk_matching_run_org',
       columns: [t.organizationId],
@@ -951,7 +1135,119 @@ export const matchingRun = mysqlTable(
       columns: [t.orgStaffId],
       foreignColumns: [orgStaff.id],
     }).onDelete('set null'),
+    foreignKey({
+      name: 'fk_matching_run_recruitment',
+      columns: [t.recruitmentId],
+      foreignColumns: [recruitment.id],
+    }),
+    foreignKey({
+      name: 'fk_matching_run_parent',
+      columns: [t.organizationId, t.recruitmentId, t.parentRunId],
+      foreignColumns: [t.organizationId, t.recruitmentId, t.id],
+    }),
+    check(
+      'ck_matching_run_operation',
+      inList('operation', MATCHING_OPERATIONS),
+    ),
     check('ck_matching_run_status', inList('status', MATCHING_RUN_STATUSES)),
+  ],
+);
+
+/** 실행 당시 대상 시니어 스냅샷 */
+export const matchingRunSenior = mysqlTable(
+  'matching_run_senior',
+  {
+    matchingRunId: ref('matching_run_id').notNull(),
+    seniorProfileId: ref('senior_profile_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('uk_matching_run_senior').on(t.matchingRunId, t.seniorProfileId),
+    foreignKey({
+      name: 'fk_matching_run_senior_run',
+      columns: [t.matchingRunId],
+      foreignColumns: [matchingRun.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_matching_run_senior_profile',
+      columns: [t.seniorProfileId],
+      foreignColumns: [seniorProfile.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** 실행 당시 대상 일자리 스냅샷 */
+export const matchingRunJob = mysqlTable(
+  'matching_run_job',
+  {
+    matchingRunId: ref('matching_run_id').notNull(),
+    jobId: ref('job_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('uk_matching_run_job').on(t.matchingRunId, t.jobId),
+    foreignKey({
+      name: 'fk_matching_run_job_run',
+      columns: [t.matchingRunId],
+      foreignColumns: [matchingRun.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_matching_run_job_job',
+      columns: [t.jobId],
+      foreignColumns: [job.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** 실행별 후보 연결·제외 상태 */
+export const matchingRunCandidate = mysqlTable(
+  'matching_run_candidate',
+  {
+    matchingRunId: ref('matching_run_id').notNull(),
+    matchingCandidateId: ref('matching_candidate_id').notNull(),
+    candidateRank: int('candidate_rank'),
+    isExcluded: boolean('is_excluded').notNull().default(false),
+    exclusionReason: varchar('exclusion_reason', {
+      length: 30,
+    }).$type<AssignmentRejectReason>(),
+    exclusionNote: varchar('exclusion_note', { length: 500 }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('uk_matching_run_candidate').on(
+      t.matchingRunId,
+      t.matchingCandidateId,
+    ),
+    index('idx_matching_run_candidate_excluded').on(
+      t.matchingRunId,
+      t.isExcluded,
+    ),
+    foreignKey({
+      name: 'fk_matching_run_candidate_run',
+      columns: [t.matchingRunId],
+      foreignColumns: [matchingRun.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_matching_run_candidate_candidate',
+      columns: [t.matchingCandidateId],
+      foreignColumns: [matchingCandidate.id],
+    }).onDelete('cascade'),
+    check(
+      'ck_matching_run_candidate_exclusion',
+      sql`(
+        (is_excluded = 0 AND exclusion_reason IS NULL AND exclusion_note IS NULL)
+        OR
+        (is_excluded = 1 AND exclusion_reason IS NOT NULL AND (
+          (exclusion_reason = 'OTHER' AND exclusion_note IS NOT NULL AND CHAR_LENGTH(TRIM(exclusion_note)) > 0)
+          OR (exclusion_reason <> 'OTHER' AND exclusion_note IS NULL)
+        ))
+      )`,
+    ),
+    check(
+      'ck_matching_run_candidate_exclusion_reason',
+      inList('exclusion_reason', ASSIGNMENT_REJECT_REASONS),
+    ),
   ],
 );
 
@@ -961,9 +1257,13 @@ export const matchingResult = mysqlTable(
   {
     id: id(),
     matchingRunId: ref('matching_run_id').notNull(),
+    matchingCandidateId: ref('matching_candidate_id'),
     seniorProfileId: ref('senior_profile_id').notNull(),
     /** NULL = 매칭 불가 (사유는 detail) */
     jobId: ref('job_id'),
+    outcome: varchar('outcome', { length: 20 })
+      .$type<MatchingResultOutcome>()
+      .notNull(),
     /** 적합도 0~100 */
     score: decimal('score', { precision: 5, scale: 2, mode: 'number' }),
     /** {reasons, unmet, to_check, unmatched_reason} */
@@ -996,6 +1296,26 @@ export const matchingResult = mysqlTable(
       columns: [t.jobId],
       foreignColumns: [job.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_matching_result_candidate',
+      columns: [t.matchingCandidateId, t.seniorProfileId, t.jobId],
+      foreignColumns: [
+        matchingCandidate.id,
+        matchingCandidate.seniorProfileId,
+        matchingCandidate.jobId,
+      ],
+    }),
+    check(
+      'ck_matching_result_outcome_job',
+      sql`(
+      (outcome = 'ASSIGNED' AND job_id IS NOT NULL)
+      OR (outcome = 'UNASSIGNED' AND job_id IS NULL AND matching_candidate_id IS NULL)
+    )`,
+    ),
+    check(
+      'ck_matching_result_outcome',
+      inList('outcome', MATCHING_RESULT_OUTCOMES),
+    ),
   ],
 );
 
@@ -1048,7 +1368,10 @@ export const jobAssignment = mysqlTable(
     unique('uk_job_assignment_active_senior').on(t.activeSeniorId),
     index('idx_job_assignment_job_status').on(t.jobId, t.status),
     index('idx_job_assignment_senior_status').on(t.seniorProfileId, t.status),
-    index('idx_job_assignment_status_deadline').on(t.status, t.responseDeadline),
+    index('idx_job_assignment_status_deadline').on(
+      t.status,
+      t.responseDeadline,
+    ),
     foreignKey({
       name: 'fk_job_assignment_senior',
       columns: [t.seniorProfileId],

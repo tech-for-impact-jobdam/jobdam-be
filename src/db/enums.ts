@@ -96,6 +96,28 @@ export const MATCHING_RUN_STATUSES = [
 ] as const;
 export type MatchingRunStatus = (typeof MATCHING_RUN_STATUSES)[number];
 
+export const MATCHING_OPERATIONS = ['CHECK', 'OPTIMIZE', 'RECOMPUTE'] as const;
+export type MatchingOperation = (typeof MATCHING_OPERATIONS)[number];
+
+export const MATCHING_FEASIBILITIES = [
+  'FEASIBLE',
+  'REVIEW',
+  'INFEASIBLE',
+] as const;
+export type MatchingFeasibility = (typeof MATCHING_FEASIBILITIES)[number];
+
+export const MATCHING_RESULT_OUTCOMES = ['ASSIGNED', 'UNASSIGNED'] as const;
+export type MatchingResultOutcome = (typeof MATCHING_RESULT_OUTCOMES)[number];
+
+export const RECRUITMENT_STATUSES = ['OPEN', 'CLOSED'] as const;
+export type RecruitmentStatus = (typeof RECRUITMENT_STATUSES)[number];
+
+export const COMMUTE_ROUTE_MODES = ['TRANSIT', 'WALK', 'CAR'] as const;
+export type CommuteRouteMode = (typeof COMMUTE_ROUTE_MODES)[number];
+
+export const COMMUTE_STATUSES = ['SUCCESS', 'FAILED'] as const;
+export type CommuteStatus = (typeof COMMUTE_STATUSES)[number];
+
 /**
  * job_assignment.status
  * - DRAFT: 알고리즘이 임시 배치안 생성
