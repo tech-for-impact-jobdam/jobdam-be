@@ -3,37 +3,39 @@ import { ApiCookieAuth, ApiIncludeEndpoint, ApiOperation, ApiTags } from '@nestj
 import { SessionAuthGuard, type AuthenticatedRequest } from '../auth/session-auth.guard.js';
 import { id, createRun, listQuery, offer, patchCandidate } from './matching.input.js';
 import { MatchingService } from './matching.service.js';
+import { MatchingMockService } from './matching.mock.js';
 
 @Controller('v1/org/matching')
 @ApiTags('기관 매칭')
 @UseGuards(SessionAuthGuard)
 @ApiCookieAuth()
 export class MatchingController {
-  constructor(private readonly matching: MatchingService) {}
+  constructor(private readonly matching: MatchingService, private readonly mock: MatchingMockService) {}
+  private get temporaryMock() { return process.env.MATCHING_API_MODE !== 'db'; }
   @Get('targets') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 대상 조회' })
-  targets(@Req() req: AuthenticatedRequest) { return this.matching.staff(req.user).then((s) => this.matching.targets(s.organizationId)); }
+  async targets(@Req() req: AuthenticatedRequest): Promise<unknown> { const s = await this.matching.staff(req.user); return this.temporaryMock ? this.mock.targets() : this.matching.targets(s.organizationId); }
   @Post('runs') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 실행 생성' })
-  async create(@Req() req: AuthenticatedRequest, @Body() body: unknown) { const s = await this.matching.staff(req.user); return this.matching.create(s.organizationId, s.id, createRun(body)); }
+  async create(@Req() req: AuthenticatedRequest, @Body() body: unknown) { const s = await this.matching.staff(req.user); const input = createRun(body); return this.temporaryMock ? this.mock.create(s.organizationId, input) : this.matching.create(s.organizationId, s.id, input); }
   @Get('runs') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 실행 목록' })
-  async runs(@Req() req: AuthenticatedRequest, @Query() query: Record<string, unknown>) { const s = await this.matching.staff(req.user); return this.matching.runs(s.organizationId, listQuery(query)); }
+  async runs(@Req() req: AuthenticatedRequest, @Query() query: Record<string, unknown>) { const s = await this.matching.staff(req.user); const parsed = listQuery(query); return this.temporaryMock ? this.mock.runsList(parsed) : this.matching.runs(s.organizationId, parsed); }
   @Get('runs/:runId') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 실행 상세' })
-  async run(@Req() req: AuthenticatedRequest, @Param('runId') runId: string) { const s = await this.matching.staff(req.user); return this.matching.run(s.organizationId, id(runId, 'runId')); }
+  async run(@Req() req: AuthenticatedRequest, @Param('runId') runId: string) { const s = await this.matching.staff(req.user); const parsed = id(runId, 'runId'); return this.temporaryMock ? this.mock.run(parsed) : this.matching.run(s.organizationId, parsed); }
   @Get('runs/:runId/candidates') @ApiIncludeEndpoint() @ApiOperation({ summary: '실행 후보 목록' })
-  async candidates(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Query() q: Record<string, unknown>) { const s = await this.matching.staff(req.user); return this.matching.candidates(s.organizationId, id(runId, 'runId'), listQuery(q)); }
+  async candidates(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Query() q: Record<string, unknown>) { const s = await this.matching.staff(req.user); const parsed = id(runId, 'runId'); const query = listQuery(q); return this.temporaryMock ? this.mock.candidatesList(parsed, query) : this.matching.candidates(s.organizationId, parsed, query); }
   @Get('runs/:runId/candidates/:candidateId') @ApiIncludeEndpoint() @ApiOperation({ summary: '실행 후보 상세' })
-  async candidate(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Param('candidateId') candidateId: string) { const s = await this.matching.staff(req.user); return this.matching.candidate(s.organizationId, id(runId, 'runId'), id(candidateId, 'candidateId')); }
+  async candidate(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Param('candidateId') candidateId: string) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); const c = id(candidateId, 'candidateId'); return this.temporaryMock ? this.mock.candidate(r, c) : this.matching.candidate(s.organizationId, r, c); }
   @Patch('runs/:runId/candidates/:candidateId') @ApiIncludeEndpoint() @ApiOperation({ summary: '후보 조합 제외 수정' })
-  async patch(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Param('candidateId') candidateId: string, @Body() body: unknown) { const s = await this.matching.staff(req.user); return this.matching.patchCandidate(s.organizationId, id(runId, 'runId'), id(candidateId, 'candidateId'), patchCandidate(body)); }
+  async patch(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Param('candidateId') candidateId: string, @Body() body: unknown) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); const c = id(candidateId, 'candidateId'); const input = patchCandidate(body); return this.temporaryMock ? this.mock.patchCandidate(r, c, input) : this.matching.patchCandidate(s.organizationId, r, c, input); }
   @Get('runs/:runId/results') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 결과 목록' })
-  async results(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Query() q: Record<string, unknown>) { const s = await this.matching.staff(req.user); return this.matching.results(s.organizationId, id(runId, 'runId'), listQuery(q)); }
+  async results(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Query() q: Record<string, unknown>) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); const query = listQuery(q); return this.temporaryMock ? this.mock.resultsList(r, query) : this.matching.results(s.organizationId, r, query); }
   @Put('runs/:runId/results/:resultId/confirmation') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 결과 개별 확인' })
-  async confirm(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Param('resultId') resultId: string) { const s = await this.matching.staff(req.user); return this.matching.confirm(s.organizationId, id(runId, 'runId'), id(resultId, 'resultId')); }
+  async confirm(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Param('resultId') resultId: string) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); const result = id(resultId, 'resultId'); return this.temporaryMock ? this.mock.confirm(r, result) : this.matching.confirm(s.organizationId, r, result); }
   @Post('runs/:runId/review') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 결과 검토 완료' })
-  async review(@Req() req: AuthenticatedRequest, @Param('runId') runId: string) { const s = await this.matching.staff(req.user); return this.matching.review(s.organizationId, id(runId, 'runId')); }
+  async review(@Req() req: AuthenticatedRequest, @Param('runId') runId: string) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); return this.temporaryMock ? this.mock.review(r) : this.matching.review(s.organizationId, r); }
   @Post('runs/:runId/approval') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 결과 승인' })
-  async approve(@Req() req: AuthenticatedRequest, @Param('runId') runId: string) { const s = await this.matching.staff(req.user); return this.matching.approve(s.organizationId, s.id, id(runId, 'runId')); }
+  async approve(@Req() req: AuthenticatedRequest, @Param('runId') runId: string) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); return this.temporaryMock ? this.mock.approve(r) : this.matching.approve(s.organizationId, s.id, r); }
   @Post('runs/:runId/offers') @ApiIncludeEndpoint() @ApiOperation({ summary: '시니어 제안 발송' })
-  async offers(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Body() body: unknown) { const s = await this.matching.staff(req.user); return this.matching.offers(s.organizationId, id(runId, 'runId'), offer(body)); }
+  async offers(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Body() body: unknown) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); const input = offer(body); return this.temporaryMock ? this.mock.sendOffers(r, input) : this.matching.offers(s.organizationId, r, input); }
   @Get('runs/:runId/offers') @ApiIncludeEndpoint() @ApiOperation({ summary: '제안 현황 조회' })
-  async offerList(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Query() q: Record<string, unknown>) { const s = await this.matching.staff(req.user); return this.matching.offerList(s.organizationId, id(runId, 'runId'), listQuery(q)); }
+  async offerList(@Req() req: AuthenticatedRequest, @Param('runId') runId: string, @Query() q: Record<string, unknown>) { const s = await this.matching.staff(req.user); const r = id(runId, 'runId'); return this.temporaryMock ? this.mock.offerList(r, listQuery(q)) : this.matching.offerList(s.organizationId, r, listQuery(q)); }
 }
