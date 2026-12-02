@@ -67,7 +67,11 @@ export class MatchingService {
   async run(org: number, runId: number) {
     const [row] = await this.db.select().from(matchingRun).where(and(eq(matchingRun.id, runId), eq(matchingRun.organizationId, org)));
     if (!row) throw notFound();
-    return { ...row, runId: out(row.id), recruitmentId: out(row.recruitmentId), parentRunId: out(row.parentRunId) };
+    const [seniors, jobs] = await Promise.all([
+      this.db.select({ id: matchingRunSenior.seniorProfileId }).from(matchingRunSenior).where(eq(matchingRunSenior.matchingRunId, runId)),
+      this.db.select({ id: matchingRunJob.jobId }).from(matchingRunJob).where(eq(matchingRunJob.matchingRunId, runId)),
+    ]);
+    return { ...row, runId: out(row.id), recruitmentId: out(row.recruitmentId), parentRunId: out(row.parentRunId), seniorIds: seniors.map((item) => out(item.id)), jobIds: jobs.map((item) => out(item.id)) };
   }
 
   private async ownedRun(org: number, runId: number) {
@@ -101,6 +105,13 @@ export class MatchingService {
     await this.ownedRun(org, runId);
     const rows = await this.db.select({ result: matchingResult, senior: seniorProfile, job }).from(matchingResult).innerJoin(seniorProfile, eq(seniorProfile.id, matchingResult.seniorProfileId)).leftJoin(job, eq(job.id, matchingResult.jobId)).where(and(eq(matchingResult.matchingRunId, runId), query.q ? or(like(seniorProfile.name, `%${query.q}%`), like(seniorProfile.publicId, `%${query.q}%`)) : undefined)).orderBy(asc(matchingResult.id)).limit(query.limit);
     return { items: rows.map(({ result, senior, job: j }) => ({ resultId: out(result.id), senior: { id: out(senior.id), name: senior.name }, job: j ? { id: out(j.id), title: j.title } : null, outcome: result.outcome, score: result.score, detail: result.detail, isReviewed: result.isReviewed })), nextCursor: null };
+  }
+
+  async result(org: number, runId: number, resultId: number) {
+    await this.ownedRun(org, runId);
+    const [row] = await this.db.select({ result: matchingResult, candidate: matchingCandidate, senior: seniorProfile, job }).from(matchingResult).innerJoin(seniorProfile, eq(seniorProfile.id, matchingResult.seniorProfileId)).leftJoin(job, eq(job.id, matchingResult.jobId)).leftJoin(matchingCandidate, eq(matchingCandidate.id, matchingResult.matchingCandidateId)).where(and(eq(matchingResult.matchingRunId, runId), eq(matchingResult.id, resultId)));
+    if (!row) throw notFound('매칭 결과를 찾을 수 없습니다.');
+    return { resultId: out(row.result.id), candidateId: out(row.result.matchingCandidateId), runId: out(runId), senior: { id: out(row.senior.id), name: row.senior.name, employeeNumber: out(row.senior.publicId) }, job: row.job ? { id: out(row.job.id), title: row.job.title } : null, outcome: row.result.outcome, score: row.result.score, isReviewed: row.result.isReviewed, scoreBreakdown: row.candidate?.detail ?? null, detail: row.result.detail };
   }
 
   async confirm(org: number, runId: number, resultId: number) {
