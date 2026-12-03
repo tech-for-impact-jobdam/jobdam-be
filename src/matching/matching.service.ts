@@ -218,18 +218,46 @@ export class MatchingService {
         input.jobIds,
         input.parentRunId,
       );
-      await this.db
-        .update(matchingRun)
-        .set({ status: 'COMPLETED', completedAt: new Date() })
-        .where(eq(matchingRun.id, result));
+      await this.db.transaction(async (tx) => {
+        await tx
+          .delete(matchingRunSenior)
+          .where(eq(matchingRunSenior.matchingRunId, result));
+        if (execution.eligibleSeniorIds.length)
+          await tx.insert(matchingRunSenior).values(
+            execution.eligibleSeniorIds.map((seniorProfileId) => ({
+              matchingRunId: result,
+              seniorProfileId,
+            })),
+          );
+        await tx
+          .delete(matchingRunJob)
+          .where(eq(matchingRunJob.matchingRunId, result));
+        if (execution.availableJobIds.length)
+          await tx.insert(matchingRunJob).values(
+            execution.availableJobIds.map((jobId) => ({
+              matchingRunId: result,
+              jobId,
+            })),
+          );
+        await tx
+          .update(matchingRun)
+          .set({
+            status: 'COMPLETED',
+            seniorCount: execution.eligibleSeniorIds.length,
+            jobCount: execution.availableJobIds.length,
+            completedAt: new Date(),
+          })
+          .where(eq(matchingRun.id, result));
+      });
       return {
         runId: out(result),
         parentRunId: out(input.parentRunId),
         recruitmentId: out(input.recruitmentId),
         operation: input.operation,
         status: 'COMPLETED',
-        seniorCount: seniors.length,
-        jobCount: jobs.length,
+        seniorCount: execution.eligibleSeniorIds.length,
+        jobCount: execution.availableJobIds.length,
+        protectedSeniorCount: execution.protectedSeniorIds.length,
         ...execution,
       };
     } catch (error) {

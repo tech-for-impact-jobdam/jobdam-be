@@ -65,24 +65,115 @@ export class MatchingEngine {
       seniorIds,
       jobIds,
     );
+    const protectedSeniorIds = request.seniors
+      .filter((senior) => this.hasProtectedAssignment(senior))
+      .map((senior) => senior.id);
+    const protectedSeniorIdSet = new Set(protectedSeniorIds);
+    const eligibleSeniorIds = request.seniors
+      .filter((senior) => !protectedSeniorIdSet.has(senior.id))
+      .map((senior) => senior.id);
+    const availableJobIds = request.jobs
+      .filter((target) => this.remainingCapacity(target) > 0)
+      .map((target) => target.id);
+    const executableRequest: MatchingRequest = {
+      ...request,
+      seniors: request.seniors.filter(
+        (senior) => !protectedSeniorIdSet.has(senior.id),
+      ),
+      jobs: request.jobs.filter((target) =>
+        availableJobIds.includes(target.id),
+      ),
+    };
     const excludedPairs = parentRunId
       ? await this.parentExclusions(parentRunId)
       : [];
-    request.excludedPairs = excludedPairs;
+    executableRequest.excludedPairs = excludedPairs;
+
+    if (!executableRequest.seniors.length) {
+      return {
+        resultCount: 0,
+        candidateCount: 0,
+        protectedSeniorIds,
+        eligibleSeniorIds,
+        availableJobIds,
+      };
+    }
+
+    if (!executableRequest.jobs.length) {
+      const results: ResultPayload[] = executableRequest.seniors.map(
+        (senior) => ({
+          seniorId: senior.id,
+          jobId: null,
+          outcome: 'UNASSIGNED',
+          fitScore: null,
+          detail: {
+            reasons: ['NO_AVAILABLE_JOB_CAPACITY'],
+            unmatchedReason: 'NO_AVAILABLE_JOB_CAPACITY',
+          },
+        }),
+      );
+      if (operation !== 'CHECK')
+        await this.persistResults(runId, executableRequest, results);
+      return {
+        resultCount: operation === 'CHECK' ? 0 : results.length,
+        candidateCount: 0,
+        protectedSeniorIds,
+        eligibleSeniorIds,
+        availableJobIds,
+      };
+    }
 
     let candidates: CandidatePayload[] = [];
     if (operation !== 'CHECK') {
-      candidates = this.candidates(await this.recommendation.check(request));
-      await this.persistCandidates(runId, request, candidates);
+      candidates = this.candidates(
+        await this.recommendation.check(executableRequest),
+      );
+      await this.persistCandidates(runId, executableRequest, candidates);
     }
     if (operation === 'CHECK') {
-      candidates = this.candidates(await this.recommendation.check(request));
-      await this.persistCandidates(runId, request, candidates);
-      return { resultCount: 0, candidateCount: candidates.length };
+      candidates = this.candidates(
+        await this.recommendation.check(executableRequest),
+      );
+      await this.persistCandidates(runId, executableRequest, candidates);
+      return {
+        resultCount: 0,
+        candidateCount: candidates.length,
+        protectedSeniorIds,
+        eligibleSeniorIds,
+        availableJobIds,
+      };
     }
-    const results = this.results(await this.recommendation.optimize(request));
-    await this.persistResults(runId, request, results);
-    return { resultCount: results.length, candidateCount: candidates.length };
+    const results = this.results(
+      await this.recommendation.optimize(executableRequest),
+    );
+    await this.persistResults(runId, executableRequest, results);
+    return {
+      resultCount: results.length,
+      candidateCount: candidates.length,
+      protectedSeniorIds,
+      eligibleSeniorIds,
+      availableJobIds,
+    };
+  }
+
+  private hasProtectedAssignment(senior: { values: Record<string, unknown> }) {
+    const assignments = senior.values.assignments;
+    return (
+      Array.isArray(assignments) &&
+      assignments.some(
+        (assignment) =>
+          !!assignment &&
+          typeof assignment === 'object' &&
+          ['PENDING_APPROVAL', 'PROPOSED', 'ACCEPTED'].includes(
+            (assignment as { status?: string }).status ?? '',
+          ),
+      )
+    );
+  }
+
+  private remainingCapacity(job: { values: Record<string, unknown> }) {
+    const value = job.values.remainingCapacity;
+    return typeof value === 'number' ? value : Number(value ?? 0);
   }
 
   private async buildRequest(
