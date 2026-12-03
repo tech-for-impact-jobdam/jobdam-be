@@ -142,11 +142,17 @@ export class MatchingService {
       throw notFound('소속 시니어를 찾을 수 없습니다.');
     if (jobs.length !== input.jobIds.length)
       throw notFound('소속 일자리를 찾을 수 없습니다.');
-    if (input.operation === 'RECOMPUTE' && input.parentRunId === null)
+    if (input.operation === 'CHECK' && input.parentRunId !== null)
       throw new AuthError(
         422,
         'VALIDATION_ERROR',
-        'RECOMPUTE에는 parentRunId가 필요합니다.',
+        'CHECK에는 parentRunId를 사용할 수 없습니다.',
+      );
+    if (input.operation !== 'CHECK' && input.parentRunId === null)
+      throw new AuthError(
+        422,
+        'VALIDATION_ERROR',
+        `${input.operation}에는 parentRunId가 필요합니다.`,
       );
     if (input.parentRunId !== null) {
       const [parent] = await this.db
@@ -169,10 +175,14 @@ export class MatchingService {
           'PARENT_RUN_NOT_COMPLETED',
           '기준 실행이 완료되지 않았습니다.',
         );
-      if (!['OPTIMIZE', 'RECOMPUTE'].includes(parent.operation))
+      const validParentOperations =
+        input.operation === 'OPTIMIZE' ? ['CHECK'] : ['OPTIMIZE', 'RECOMPUTE'];
+      if (!validParentOperations.includes(parent.operation))
         throw conflict(
           'INVALID_PARENT_RUN',
-          '재계산 기준은 최적화 실행이어야 합니다.',
+          input.operation === 'OPTIMIZE'
+            ? 'OPTIMIZE의 기준 실행은 CHECK여야 합니다.'
+            : 'RECOMPUTE의 기준 실행은 OPTIMIZE 또는 RECOMPUTE여야 합니다.',
         );
     }
     const result = await this.db.transaction(async (tx) => {

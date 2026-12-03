@@ -8,6 +8,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
 import {
   job,
+  jobAssignment,
   jobRequirementItem,
   matchingCandidate,
   matchingResult,
@@ -80,7 +81,7 @@ export class MatchingEngine {
       return { resultCount: 0, candidateCount: candidates.length };
     }
     const results = this.results(await this.recommendation.optimize(request));
-    await this.persistResults(runId, results);
+    await this.persistResults(runId, request, results);
     return { resultCount: results.length, candidateCount: candidates.length };
   }
 
@@ -90,7 +91,7 @@ export class MatchingEngine {
     seniorIds: number[],
     jobIds: number[],
   ): Promise<MatchingRequest> {
-    const [seniors, jobs, answers, experiences, requirements] =
+    const [seniors, jobs, answers, experiences, requirements, assignments] =
       await Promise.all([
         this.db
           .select({
@@ -154,6 +155,14 @@ export class MatchingEngine {
             eq(profileItem.id, jobRequirementItem.profileItemId),
           )
           .where(inArray(jobRequirementItem.jobId, jobIds)),
+        this.db
+          .select({
+            seniorId: jobAssignment.seniorProfileId,
+            jobId: jobAssignment.jobId,
+            status: jobAssignment.status,
+          })
+          .from(jobAssignment)
+          .where(inArray(jobAssignment.seniorProfileId, seniorIds)),
       ]);
     const answerMap = new Map<number, Record<string, unknown>>();
     for (const row of answers)
@@ -178,12 +187,35 @@ export class MatchingEngine {
           requiredValue: row.requiredLevel,
         },
       ]);
+    const assignmentMap = new Map<number, unknown[]>();
+    const activeJobAssignmentCount = new Map<number, number>();
+    for (const row of assignments) {
+      assignmentMap.set(row.seniorId, [
+        ...(assignmentMap.get(row.seniorId) ?? []),
+        { jobId: row.jobId, status: row.status },
+      ]);
+      if (
+        row.status === 'PENDING_APPROVAL' ||
+        row.status === 'PROPOSED' ||
+        row.status === 'ACCEPTED'
+      )
+        activeJobAssignmentCount.set(
+          row.jobId,
+          (activeJobAssignmentCount.get(row.jobId) ?? 0) + 1,
+        );
+    }
 
     const jobValues = new Map<number, Record<string, unknown>>();
     for (const row of jobs)
       jobValues.set(row.id, {
         ...row,
         id: row.id,
+        remainingCapacity: Math.max(
+          0,
+          row.capacity -
+            row.occupiedCount -
+            (activeJobAssignmentCount.get(row.id) ?? 0),
+        ),
         requirements: requirementMap.get(row.id) ?? [],
       });
     const seniorValues = new Map<number, Record<string, unknown>>();
@@ -222,6 +254,7 @@ export class MatchingEngine {
         ...row,
         answers: answerMap.get(row.id) ?? {},
         experiences: experienceMap.get(row.id) ?? [],
+        assignments: assignmentMap.get(row.id) ?? [],
         commuteByJobId,
       });
     }
@@ -300,6 +333,10 @@ export class MatchingEngine {
           (item) => item.id === candidate.seniorId,
         );
         const job = request.jobs.find((item) => item.id === candidate.jobId);
+        if (!senior || !job)
+          throw new ServiceUnavailableException(
+            'Recommendation candidate is outside the current run',
+          );
         const score =
           (
             candidate.detail.score as
@@ -365,7 +402,16 @@ export class MatchingEngine {
     });
   }
 
-  private async persistResults(runId: number, results: ResultPayload[]) {
+  private async persistResults(
+    runId: number,
+    request: MatchingRequest,
+    results: ResultPayload[],
+  ) {
+    const seniorIds = new Set(request.seniors.map((senior) => senior.id));
+    if (results.some((result) => !seniorIds.has(result.seniorId)))
+      throw new ServiceUnavailableException(
+        'Recommendation result is outside the current run',
+      );
     const candidateRows = await this.db
       .select({
         id: matchingCandidate.id,

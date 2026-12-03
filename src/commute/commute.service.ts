@@ -92,6 +92,45 @@ export class CommuteService {
   ): Promise<CommuteEstimate> {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.ttlMs());
+    const cacheWhere = and(
+      eq(commuteEstimate.originKey, originKey),
+      eq(commuteEstimate.destinationKey, destinationKey),
+      eq(commuteEstimate.routeMode, ROUTE_MODE),
+      eq(commuteEstimate.departureTime, input.departureTime),
+      eq(commuteEstimate.workDaysHash, workDaysHash),
+      eq(commuteEstimate.provider, PROVIDER),
+      eq(commuteEstimate.providerVersion, PROVIDER_VERSION),
+    );
+    const [existing] = await this.db
+      .select({ id: commuteEstimate.id })
+      .from(commuteEstimate)
+      .where(cacheWhere)
+      .limit(1);
+    const values = {
+      status: 'SUCCESS' as const,
+      durationMinutes: route.durationMinutes,
+      totalWalkMinutes: route.totalWalkMinutes,
+      longestWalkMinutes: null,
+      transfers: route.transfers,
+      stairs: null,
+      slope: null,
+      routeDetail: route.routeDetail,
+      calculatedAt: now,
+      expiresAt,
+    };
+    if (existing) {
+      await this.db
+        .update(commuteEstimate)
+        .set(values)
+        .where(eq(commuteEstimate.id, existing.id));
+      return {
+        id: existing.id,
+        status: 'SUCCESS',
+        durationMinutes: route.durationMinutes,
+        totalWalkMinutes: route.totalWalkMinutes,
+        transfers: route.transfers,
+      };
+    }
     const inserted = await this.db
       .insert(commuteEstimate)
       .values({
@@ -102,16 +141,7 @@ export class CommuteService {
         workDaysHash,
         provider: PROVIDER,
         providerVersion: PROVIDER_VERSION,
-        status: 'SUCCESS',
-        durationMinutes: route.durationMinutes,
-        totalWalkMinutes: route.totalWalkMinutes,
-        longestWalkMinutes: null,
-        transfers: route.transfers,
-        stairs: null,
-        slope: null,
-        routeDetail: route.routeDetail,
-        calculatedAt: now,
-        expiresAt,
+        ...values,
       })
       .$returningId();
     return {
