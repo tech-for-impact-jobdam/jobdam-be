@@ -14,6 +14,7 @@ import {
   matchingCandidate,
   matchingResult,
   matchingRunCandidate,
+  matchingRun,
   profileItem,
   seniorExperience,
   seniorProfile,
@@ -218,6 +219,7 @@ export class MatchingEngine {
       experiences,
       requirements,
       assignments,
+      activeAssignments,
       interests,
       regions,
     ] = await Promise.all([
@@ -295,6 +297,13 @@ export class MatchingEngine {
         .where(inArray(jobAssignment.seniorProfileId, seniorIds)),
       this.db
         .select({
+          jobId: jobAssignment.jobId,
+          status: jobAssignment.status,
+        })
+        .from(jobAssignment)
+        .where(inArray(jobAssignment.jobId, jobIds)),
+      this.db
+        .select({
           seniorId: jobInterest.seniorProfileId,
           jobId: jobInterest.jobId,
         })
@@ -340,6 +349,8 @@ export class MatchingEngine {
         ...(assignmentMap.get(row.seniorId) ?? []),
         { jobId: row.jobId, status: row.status },
       ]);
+    }
+    for (const row of activeAssignments)
       if (
         row.status === 'PENDING_APPROVAL' ||
         row.status === 'PROPOSED' ||
@@ -349,7 +360,6 @@ export class MatchingEngine {
           row.jobId,
           (activeJobAssignmentCount.get(row.jobId) ?? 0) + 1,
         );
-    }
     for (const row of interests)
       interestMap.set(row.seniorId, [
         ...(interestMap.get(row.seniorId) ?? []),
@@ -377,11 +387,16 @@ export class MatchingEngine {
     const seniorValues = new Map<number, Record<string, unknown>>();
     for (const row of seniors) {
       const commuteByJobId: Record<string, unknown> = {};
+      const answersForSenior = answerMap.get(row.id) ?? {};
+      const commuteConstraint = answersForSenior.COMMUTE_CONSTRAINT === true;
+      const commuteModes = this.commuteModes(answersForSenior);
       for (let index = 0; index < jobs.length; index += 10) {
         const batch = jobs.slice(index, index + 10);
         await Promise.all(
           batch.map(async (target) => {
             if (
+              commuteConstraint ||
+              !commuteModes.includes('TRANSIT') ||
               !row.address ||
               !target.address ||
               !target.workStartTime ||
@@ -397,6 +412,8 @@ export class MatchingEngine {
               });
               commuteByJobId[String(target.id)] = {
                 durationMinutes: estimate.durationMinutes,
+                totalWalkMinutes: estimate.totalWalkMinutes,
+                transfers: estimate.transfers,
                 commuteEstimateId: estimate.id,
               };
             } catch {
@@ -408,13 +425,14 @@ export class MatchingEngine {
       }
       seniorValues.set(row.id, {
         ...row,
-        answers: answerMap.get(row.id) ?? {},
+        answers: answersForSenior,
         experiences: experienceMap.get(row.id) ?? [],
         assignments: assignmentMap.get(row.id) ?? [],
         interestedJobIds: interestMap.get(row.id) ?? [],
         regionIds: regionMap.get(row.id) ?? [],
         regionAny: row.regionAny,
         commuteByJobId,
+        commuteModes,
       });
     }
     return {
@@ -434,29 +452,55 @@ export class MatchingEngine {
         ({ 1: 15, 2: 30, 3: 60 } as Record<number, number>)[level] ?? level
       );
     if (code === 'COMMUTE_CONSTRAINT') return level === 1;
+    if (code === 'COMMUTE_WALK') return level === 1;
+    if (code === 'COMMUTE_TRANSIT') return level === 1;
+    if (code === 'COMMUTE_CAR') return level === 1;
+    if (code === 'WALK_DURATION')
+      return ({ 1: 10, 2: 30, 3: 999 } as Record<number, number>)[level] ?? level;
     return level;
   }
 
+  private commuteModes(answers: Record<string, unknown>) {
+    const modes: string[] = [];
+    if (answers.COMMUTE_WALK === true) modes.push('WALK');
+    if (answers.COMMUTE_TRANSIT === true) modes.push('TRANSIT');
+    if (answers.COMMUTE_CAR === true) modes.push('CAR');
+    return modes;
+  }
+
   private async parentExclusions(runId: number) {
-    const rows = await this.db
-      .select({
-        seniorId: matchingCandidate.seniorProfileId,
-        jobId: matchingCandidate.jobId,
-        exclusionReason: matchingRunCandidate.exclusionReason,
-        exclusionNote: matchingRunCandidate.exclusionNote,
-      })
-      .from(matchingRunCandidate)
-      .innerJoin(
-        matchingCandidate,
-        eq(matchingCandidate.id, matchingRunCandidate.matchingCandidateId),
-      )
-      .where(
-        and(
-          eq(matchingRunCandidate.matchingRunId, runId),
-          eq(matchingRunCandidate.isExcluded, true),
-        ),
-      );
-    return rows as InheritedExclusion[];
+    const inherited = new Map<string, InheritedExclusion>();
+    const visited = new Set<number>();
+    let current: number | null = runId;
+    while (current !== null && !visited.has(current)) {
+      visited.add(current);
+      const rows = await this.db
+        .select({
+          seniorId: matchingCandidate.seniorProfileId,
+          jobId: matchingCandidate.jobId,
+          exclusionReason: matchingRunCandidate.exclusionReason,
+          exclusionNote: matchingRunCandidate.exclusionNote,
+        })
+        .from(matchingRunCandidate)
+        .innerJoin(
+          matchingCandidate,
+          eq(matchingCandidate.id, matchingRunCandidate.matchingCandidateId),
+        )
+        .where(
+          and(
+            eq(matchingRunCandidate.matchingRunId, current),
+            eq(matchingRunCandidate.isExcluded, true),
+          ),
+        );
+      for (const row of rows)
+        inherited.set(`${row.seniorId}:${row.jobId}`, row as InheritedExclusion);
+      const [parent] = await this.db
+        .select({ parentRunId: matchingRun.parentRunId })
+        .from(matchingRun)
+        .where(eq(matchingRun.id, current));
+      current = parent?.parentRunId ?? null;
+    }
+    return [...inherited.values()];
   }
 
   private candidates(payload: unknown): CandidatePayload[] {

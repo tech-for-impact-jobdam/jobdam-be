@@ -206,10 +206,11 @@ export class MatchingService {
     const unavailableJob = jobs.find(
       (target) =>
         target.status !== 'OPEN' ||
-        target.capacity -
-          target.occupiedCount -
-          (activeCountByJob.get(target.id) ?? 0) <=
-          0,
+        (input.operation !== 'RECOMPUTE' &&
+          target.capacity -
+            target.occupiedCount -
+            (activeCountByJob.get(target.id) ?? 0) <=
+            0),
     );
     if (unavailableJob)
       throw new AuthError(
