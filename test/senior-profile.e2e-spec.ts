@@ -170,17 +170,16 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
       const { cookie, memberId } = await persona();
       const empty = await call('get', me + '/profile', cookie).expect(200);
       documented(me + '/profile', 'get', empty);
-      // 필수 기본정보 3 + 필수 문항 16 = 19칸, 아무것도 안 채웠으면 0%
+      // 필수 기본정보 2 + 필수 문항 16 = 18칸, 아무것도 안 채웠으면 0%
       expect(empty.body.completeness).toMatchObject({
         isComplete: false,
         percent: 0,
-        requiredCount: 19,
+        requiredCount: 18,
         completedCount: 0,
       });
       expect(empty.body.completeness.missingBasicInfo).toEqual([
         'birthDate',
         'address',
-        'programType',
       ]);
       expect(empty.body.completeness.missingFields).toContain('WORK_REGION');
 
@@ -207,10 +206,10 @@ describe.skipIf(process.env.SENIOR_PROFILE_MYSQL_TEST !== '1')(
         priorParticipationNote: null,
       });
       expect(basic.body.completeness.missingBasicInfo).toEqual([]);
-      // 기본정보 3칸을 채우면 3/19 = 15%
+      // 기본정보 2칸을 채우면 2/18 = 11%
       expect(basic.body.completeness).toMatchObject({
-        completedCount: 3,
-        percent: 15,
+        completedCount: 2,
+        percent: 11,
       });
       const [account] = await db
         .select({ name: member.name })
