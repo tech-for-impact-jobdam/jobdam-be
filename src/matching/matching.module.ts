@@ -4,9 +4,10 @@ import { MatchingController } from './matching.controller.js';
 import { MatchingService } from './matching.service.js';
 import { MatchingMockService } from './matching.mock.js';
 import { CommuteModule } from '../commute/commute.module.js';
+import { RecommendationModule } from '../recommendation/recommendation.module.js';
 
 @Module({
-  imports: [AuthModule, CommuteModule],
+  imports: [AuthModule, CommuteModule, RecommendationModule],
   controllers: [MatchingController],
   providers: [MatchingService, MatchingMockService],
 })

@@ -12,8 +12,7 @@ import { OrgInquiriesModule } from './org-inquiries/org-inquiries.module.js';
 import { OrgJobsModule } from './org-jobs/org-jobs.module.js';
 import { OrgSeniorsModule } from './org-seniors/org-seniors.module.js';
 import { DatabaseModule } from './db/database.module.js';
-import { RecommendationClient } from './recommendation/recommendation.client.js';
-import { RecommendationController } from './recommendation/recommendation.controller.js';
+import { RecommendationModule } from './recommendation/recommendation.module.js';
 import { MatchingModule } from './matching/matching.module.js';
 
 const { ObserveModule, ObserveInstrument: instrument } = createObserveModule();
@@ -47,8 +46,9 @@ export const ObserveInstrument = observeEnabled ? instrument : undefined;
     OrgInquiriesModule,
     OrgSeniorsModule,
     MatchingModule,
+    RecommendationModule,
   ],
-  controllers: [AppController, RecommendationController],
-  providers: [AppService, RecommendationClient],
+  controllers: [AppController],
+  providers: [AppService],
 })
 export class AppModule {}
