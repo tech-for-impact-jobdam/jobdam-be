@@ -74,9 +74,13 @@ export class MatchingEngine {
       recruitmentId,
       seniorIds,
       jobIds,
+      operation,
+      parentRunId,
     );
     const protectedSeniorIds = request.seniors
-      .filter((senior) => this.hasProtectedAssignment(senior))
+      .filter((senior) =>
+        this.hasProtectedAssignment(senior, operation, parentRunId),
+      )
       .map((senior) => senior.id);
     const protectedSeniorIdSet = new Set(protectedSeniorIds);
     const eligibleSeniorIds = request.seniors
@@ -186,17 +190,28 @@ export class MatchingEngine {
     };
   }
 
-  private hasProtectedAssignment(senior: { values: Record<string, unknown> }) {
+  private hasProtectedAssignment(
+    senior: { values: Record<string, unknown> },
+    operation: 'CHECK' | 'OPTIMIZE' | 'RECOMPUTE',
+    parentRunId: number | null,
+  ) {
     const assignments = senior.values.assignments;
     return (
       Array.isArray(assignments) &&
       assignments.some(
-        (assignment) =>
-          !!assignment &&
-          typeof assignment === 'object' &&
-          ['PENDING_APPROVAL', 'PROPOSED', 'ACCEPTED'].includes(
-            (assignment as { status?: string }).status ?? '',
-          ),
+        (assignment) => {
+          if (!assignment || typeof assignment !== 'object') return false;
+          const value = assignment as {
+            status?: string;
+            matchingRunId?: number | null;
+          };
+          if (value.status === 'PENDING_APPROVAL')
+            return !(
+              operation === 'RECOMPUTE' &&
+              value.matchingRunId === parentRunId
+            );
+          return value.status === 'PROPOSED' || value.status === 'ACCEPTED';
+        },
       )
     );
   }
@@ -211,6 +226,8 @@ export class MatchingEngine {
     recruitmentId: number,
     seniorIds: number[],
     jobIds: number[],
+    operation: 'CHECK' | 'OPTIMIZE' | 'RECOMPUTE',
+    parentRunId: number | null,
   ): Promise<MatchingRequest> {
     const [
       seniors,
@@ -292,15 +309,25 @@ export class MatchingEngine {
           seniorId: jobAssignment.seniorProfileId,
           jobId: jobAssignment.jobId,
           status: jobAssignment.status,
+          matchingRunId: matchingResult.matchingRunId,
         })
         .from(jobAssignment)
+        .leftJoin(
+          matchingResult,
+          eq(matchingResult.id, jobAssignment.matchingResultId),
+        )
         .where(inArray(jobAssignment.seniorProfileId, seniorIds)),
       this.db
         .select({
           jobId: jobAssignment.jobId,
           status: jobAssignment.status,
+          matchingRunId: matchingResult.matchingRunId,
         })
         .from(jobAssignment)
+        .leftJoin(
+          matchingResult,
+          eq(matchingResult.id, jobAssignment.matchingResultId),
+        )
         .where(inArray(jobAssignment.jobId, jobIds)),
       this.db
         .select({
@@ -345,12 +372,26 @@ export class MatchingEngine {
     const interestMap = new Map<number, number[]>();
     const regionMap = new Map<number, number[]>();
     for (const row of assignments) {
+      const canRecompute =
+        operation === 'RECOMPUTE' &&
+        row.status === 'PENDING_APPROVAL' &&
+        row.matchingRunId === parentRunId;
+      if (canRecompute) continue;
       assignmentMap.set(row.seniorId, [
         ...(assignmentMap.get(row.seniorId) ?? []),
-        { jobId: row.jobId, status: row.status },
+        {
+          jobId: row.jobId,
+          status: row.status,
+          matchingRunId: row.matchingRunId,
+        },
       ]);
     }
-    for (const row of activeAssignments)
+    for (const row of activeAssignments) {
+      const canRecompute =
+        operation === 'RECOMPUTE' &&
+        row.status === 'PENDING_APPROVAL' &&
+        row.matchingRunId === parentRunId;
+      if (canRecompute) continue;
       if (
         row.status === 'PENDING_APPROVAL' ||
         row.status === 'PROPOSED' ||
@@ -360,6 +401,7 @@ export class MatchingEngine {
           row.jobId,
           (activeJobAssignmentCount.get(row.jobId) ?? 0) + 1,
         );
+    }
     for (const row of interests)
       interestMap.set(row.seniorId, [
         ...(interestMap.get(row.seniorId) ?? []),
@@ -592,6 +634,15 @@ export class MatchingEngine {
             candidate.detail.score as
               { breakdown?: Record<string, number> } | undefined
           )?.breakdown ?? {};
+        const skillEvidence = (
+          candidate.detail.score as
+            | { evidence?: { skill?: { method?: string; model?: string } } }
+            | undefined
+        )?.evidence?.skill;
+        const embeddingModelVersion =
+          skillEvidence?.method === 'EMBEDDING'
+            ? `${skillEvidence.model ?? process.env.OPENAI_EMBEDDING_MODEL ?? 'text-embedding-3-small'}-v1`
+            : 'token-overlap-v1';
         const inputHash = this.hash({
           senior: senior?.values ?? {},
           job: job?.values ?? {},
@@ -604,7 +655,7 @@ export class MatchingEngine {
               eq(matchingCandidate.seniorProfileId, candidate.seniorId),
               eq(matchingCandidate.jobId, candidate.jobId),
               eq(matchingCandidate.policyVersion, 'mvp-v1'),
-              eq(matchingCandidate.embeddingModelVersion, 'none-v1'),
+              eq(matchingCandidate.embeddingModelVersion, embeddingModelVersion),
               eq(matchingCandidate.inputHash, inputHash),
             ),
           )
@@ -636,7 +687,7 @@ export class MatchingEngine {
                 fitScore: candidate.fitScore,
                 detail: candidate.detail,
                 policyVersion: 'mvp-v1',
-                embeddingModelVersion: 'none-v1',
+                embeddingModelVersion,
                 inputHash,
                 evaluatedAt: new Date(),
               })

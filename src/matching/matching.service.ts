@@ -3,7 +3,10 @@ import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm';
 import { AuthError } from '../auth/auth-error.js';
 import type { AuthenticatedRequest } from '../auth/session-auth.guard.js';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
-import { CAPACITY_HOLDING_ASSIGNMENT_STATUSES } from '../db/enums.js';
+import {
+  CAPACITY_HOLDING_ASSIGNMENT_STATUSES,
+  type ProgramType,
+} from '../db/enums.js';
 import {
   job,
   jobAssignment,
@@ -56,18 +59,22 @@ export class MatchingService {
     return row;
   }
 
-  async targets(org: number) {
-    const [recruitments, seniors, jobs, activeAssignments] = await Promise.all([
-      this.db
-        .select({
-          id: recruitment.id,
-          code: recruitment.code,
-          name: recruitment.name,
-          programType: recruitment.programType,
-        })
-        .from(recruitment)
-        .where(eq(recruitment.organizationId, org))
-        .orderBy(desc(recruitment.id)),
+  async targets(org: number, recruitmentId?: number) {
+    const recruitments = await this.db
+      .select({
+        id: recruitment.id,
+        code: recruitment.code,
+        name: recruitment.name,
+        programType: recruitment.programType,
+      })
+      .from(recruitment)
+      .where(eq(recruitment.organizationId, org))
+      .orderBy(desc(recruitment.id));
+    const selectedProgramType: ProgramType | undefined =
+      recruitmentId === undefined
+        ? undefined
+        : this.programTypeForRecruitment(recruitments, recruitmentId);
+    const [seniors, jobs, activeAssignments] = await Promise.all([
       this.db
         .select({
           id: seniorProfile.id,
@@ -75,9 +82,17 @@ export class MatchingService {
           employeeNumber: seniorProfile.publicId,
           officialScore: seniorProfile.seniorSelection,
           programType: seniorProfile.programType,
+          applicationStatus: seniorProfile.applicationStatus,
         })
         .from(seniorProfile)
-        .where(eq(seniorProfile.organizationId, org))
+        .where(
+          and(
+            eq(seniorProfile.organizationId, org),
+            selectedProgramType === undefined
+              ? undefined
+              : eq(seniorProfile.programType, selectedProgramType),
+          ),
+        )
         .orderBy(asc(seniorProfile.id)),
       this.db
         .select({
@@ -90,7 +105,14 @@ export class MatchingService {
           occupiedCount: job.occupiedCount,
         })
         .from(job)
-        .where(eq(job.organizationId, org))
+        .where(
+          and(
+            eq(job.organizationId, org),
+            selectedProgramType === undefined
+              ? undefined
+              : eq(job.programType, selectedProgramType),
+          ),
+        )
         .orderBy(asc(job.id)),
       this.db
         .select({ jobId: jobAssignment.jobId })
@@ -112,12 +134,33 @@ export class MatchingService {
     }
     return {
       recruitments: recruitments.map((r) => ({ ...r, id: out(r.id) })),
+      recruitmentId: recruitmentId === undefined ? null : out(recruitmentId),
+      programType:
+        recruitmentId === undefined
+          ? null
+          : selectedProgramType,
+      selectableSeniorCount: seniors.filter(
+        (senior) => senior.applicationStatus === 'SELECTED',
+      ).length,
+      selectableJobCapacity: jobs.reduce(
+        (total, target) =>
+          total +
+          (target.status === 'OPEN'
+            ? Math.max(
+                0,
+                target.capacity -
+                  target.occupiedCount -
+                  (activeCountByJob.get(target.id) ?? 0),
+              )
+            : 0),
+        0,
+      ),
       seniors: seniors.map((s) => ({
         ...s,
         id: out(s.id),
         employeeNumber: out(s.employeeNumber),
         officialScore: s.officialScore,
-        selectable: true,
+        selectable: s.applicationStatus === 'SELECTED',
       })),
       jobs: jobs.map((j) => ({
         ...j,
@@ -126,9 +169,25 @@ export class MatchingService {
           0,
           j.capacity - j.occupiedCount - (activeCountByJob.get(j.id) ?? 0),
         ),
-        selectable: j.status !== 'CLOSED' && j.occupiedCount < j.capacity,
+        selectable:
+          j.status === 'OPEN' &&
+          Math.max(
+            0,
+            j.capacity -
+              j.occupiedCount -
+              (activeCountByJob.get(j.id) ?? 0),
+          ) > 0,
       })),
     };
+  }
+
+  private programTypeForRecruitment(
+    recruitments: Array<{ id: number; programType: ProgramType }>,
+    recruitmentId: number,
+  ): ProgramType {
+    const recruitment = recruitments.find((item) => item.id === recruitmentId);
+    if (!recruitment) throw notFound('모집 단위를 찾을 수 없습니다.');
+    return recruitment.programType;
   }
 
   async create(
