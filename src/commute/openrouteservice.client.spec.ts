@@ -56,7 +56,7 @@ describe('OpenRouteServiceClient', () => {
 
     const [url, options] = vi.mocked(fetch).mock.calls[0] as [URL, RequestInit];
     expect(url.href).toBe(
-      'https://api.openrouteservice.org/v2/directions/foot-walking/json',
+      'https://api.heigit.org/openrouteservice/v2/directions/foot-walking/json',
     );
     expect(new Headers(options.headers).get('Authorization')).toBe('ors-key');
     expect(JSON.parse(String(options.body))).toMatchObject({

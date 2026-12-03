@@ -17,7 +17,7 @@ type OrsResponse = {
   }>;
 };
 
-const ORS_BASE_URL = 'https://api.openrouteservice.org';
+const ORS_BASE_URL = 'https://api.heigit.org/openrouteservice/';
 const STEPS_WAYTYPE = 8;
 
 /** OpenRouteService enrichment for pedestrian accessibility metadata. */
@@ -32,7 +32,7 @@ export class OpenRouteServiceClient {
   ): Promise<WalkingAccessibility | null> {
     if (!this.apiKey) return null;
 
-    const url = new URL('/v2/directions/foot-walking/json', ORS_BASE_URL);
+    const url = new URL('v2/directions/foot-walking/json', ORS_BASE_URL);
     const body = {
       coordinates: [
         [origin.x, origin.y],
