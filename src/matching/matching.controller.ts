@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth, ApiIncludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SessionAuthGuard, type AuthenticatedRequest } from '../auth/session-auth.guard.js';
-import { id, createRun, listQuery, offer, patchCandidate } from './matching.input.js';
+import { id, createRun, listQuery, offer, patchCandidate, targetsQuery } from './matching.input.js';
 import { MatchingService } from './matching.service.js';
 import { MatchingMockService } from './matching.mock.js';
 import {
@@ -18,7 +18,7 @@ export class MatchingController {
   constructor(private readonly matching: MatchingService, private readonly mock: MatchingMockService) {}
   private get temporaryMock() { return process.env.MATCHING_API_MODE !== 'db'; }
   @Get('targets') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 대상 조회' }) @TargetsDocs()
-  async targets(@Req() req: AuthenticatedRequest): Promise<unknown> { const s = await this.matching.staff(req.user); return this.temporaryMock ? this.mock.targets() : this.matching.targets(s.organizationId); }
+  async targets(@Req() req: AuthenticatedRequest, @Query() query: Record<string, unknown>): Promise<unknown> { const s = await this.matching.staff(req.user); const parsed = targetsQuery(query); return this.temporaryMock ? this.mock.targets() : this.matching.targets(s.organizationId, parsed.recruitmentId); }
   @Post('runs') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 실행 생성' }) @CreateRunDocs()
   async create(@Req() req: AuthenticatedRequest, @Body() body: unknown) { const s = await this.matching.staff(req.user); const input = createRun(body); return this.temporaryMock ? this.mock.create(s.organizationId, input) : this.matching.create(s.organizationId, s.id, input); }
   @Get('runs') @ApiIncludeEndpoint() @ApiOperation({ summary: '매칭 실행 목록' }) @RunsDocs()

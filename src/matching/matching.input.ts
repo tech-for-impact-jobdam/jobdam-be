@@ -39,6 +39,13 @@ export function createRun(body: unknown) {
   };
 }
 
+export function targetsQuery(query: Record<string, unknown>) {
+  const raw = query.recruitmentId;
+  if (raw === undefined || raw === null || raw === '')
+    return { recruitmentId: undefined };
+  return { recruitmentId: id(raw, 'recruitmentId') };
+}
+
 export function patchCandidate(body: unknown) {
   if (!record(body) || typeof body.isExcluded !== 'boolean') invalid('isExcluded');
   const reason = body.exclusionReason;
