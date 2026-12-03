@@ -112,6 +112,7 @@ export class OrgSeniorsService {
             name: senior.name,
             participationType: visibleType,
             programType: senior.programType,
+            seniorSelection: senior.seniorSelection,
             ...admin,
             regionAny: senior.regionAny,
             preferredTaskNote: senior.preferredTaskNote,
@@ -123,6 +124,7 @@ export class OrgSeniorsService {
           name,
           participationType,
           programType,
+          seniorSelection,
           applicationStatus,
           eligibilityStatus,
           regionAny,
@@ -136,6 +138,7 @@ export class OrgSeniorsService {
             section,
             participationType,
             programType,
+            seniorSelection,
             applicationStatus,
             eligibilityStatus,
           };
@@ -239,4 +242,102 @@ export class OrgSeniorsService {
       return { seniorId: String(id), ...saved };
     });
   }
+
+  async connect(org: number) {
+    return this.db.transaction(async (tx) => {
+      const profiles = await tx
+        .select({ id: senior.id })
+        .from(senior)
+        .where(eq(senior.organizationId, org))
+        .orderBy(asc(senior.id))
+        .for('update');
+      const participationTypes = shuffledParticipationTypes(profiles.length);
+      const participationTypeCounts = emptyParticipationTypeCounts();
+      const programTypeCounts = emptyProgramTypeCounts();
+      const scores: number[] = [];
+
+      for (const [index, profile] of profiles.entries()) {
+        const participationType = participationTypes[index];
+        const programType = PARTICIPATION_TO_PROGRAM[participationType];
+        const seniorSelection = randomSelectionScore();
+        scores.push(seniorSelection);
+        participationTypeCounts[participationType]++;
+        programTypeCounts[programType]++;
+        await tx
+          .update(senior)
+          .set({ participationType, programType, seniorSelection })
+          .where(eq(senior.id, profile.id));
+      }
+
+      return {
+        connected: true,
+        updatedCount: profiles.length,
+        participationTypeCounts,
+        programTypeCounts,
+        scoreSummary: scores.length
+          ? {
+              min: Math.min(...scores),
+              max: Math.max(...scores),
+              average:
+                Math.round(
+                  (scores.reduce((sum, score) => sum + score, 0) /
+                    scores.length) *
+                    10,
+                ) / 10,
+            }
+          : null,
+      };
+    });
+  }
+}
+
+const PARTICIPATION_TYPE_POOL = [
+  'TYPE_1',
+  'TYPE_2',
+  'TYPE_3',
+  'TYPE_3',
+] as const;
+const PARTICIPATION_TO_PROGRAM = {
+  TYPE_1: 'PUBLIC_SERVICE',
+  TYPE_2: 'COMPETENCY',
+  TYPE_3: 'COMMUNITY',
+} as const;
+const SCORE_POOL = [
+  100, 100, 100, 98, 98, 98, 95, 95, 95, 95, 92, 92, 90, 90, 88, 85, 80,
+  75, 70,
+] as const;
+
+type AssignedParticipationType = (typeof PARTICIPATION_TYPE_POOL)[number];
+type AssignedProgramType =
+  (typeof PARTICIPATION_TO_PROGRAM)[AssignedParticipationType];
+
+function shuffled<T>(values: readonly T[]): T[] {
+  const result = [...values];
+  for (let index = result.length - 1; index > 0; index--) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [result[index], result[swap]] = [result[swap], result[index]];
+  }
+  return result;
+}
+
+function shuffledParticipationTypes(count: number): AssignedParticipationType[] {
+  return shuffled(
+    Array.from(
+      { length: count },
+      (_, index) =>
+        PARTICIPATION_TYPE_POOL[index % PARTICIPATION_TYPE_POOL.length],
+    ),
+  );
+}
+
+function randomSelectionScore() {
+  return SCORE_POOL[Math.floor(Math.random() * SCORE_POOL.length)];
+}
+
+function emptyParticipationTypeCounts(): Record<AssignedParticipationType, number> {
+  return { TYPE_1: 0, TYPE_2: 0, TYPE_3: 0 };
+}
+
+function emptyProgramTypeCounts(): Record<AssignedProgramType, number> {
+  return { PUBLIC_SERVICE: 0, COMPETENCY: 0, COMMUNITY: 0 };
 }

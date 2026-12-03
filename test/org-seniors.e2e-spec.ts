@@ -25,6 +25,7 @@ import { createApiDocument } from '../src/swagger.js';
 const pool = '/v1/org/seniors',
   detail = pool + '/{seniorId}',
   patch = detail + '/selection',
+  connect = pool + '/connect',
   dashboard = '/v1/org/dashboard';
 function conforms(schema: SchemaObject, value: unknown): boolean {
   if (value === null) return schema.nullable === true;
@@ -69,7 +70,7 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
       http().get(path).set('Cookie', cookie);
     function documented(
       path: string,
-      method: 'get' | 'patch',
+      method: 'get' | 'patch' | 'post',
       res: request.Response,
     ) {
       const op = paths[path][method]!;
@@ -138,6 +139,7 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
         ['get', pool],
         ['get', detail],
         ['patch', patch],
+        ['post', connect],
       ] as const) {
         for (const [key, status] of [
           ['', 401],
@@ -272,6 +274,40 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
         .update(seniorProfile)
         .set({ participationType: null })
         .where(eq(seniorProfile.id, Number(incomplete.seniorId)));
+    });
+    it('중개기관 연결 시 참여 유형과 사업 유형을 함께 동기화하고 점수를 배정한다', async () => {
+      const response = await http()
+        .post(connect)
+        .set('Cookie', owner)
+        .expect(200);
+      documented(connect, 'post', response);
+      expect(response.body.connected).toBe(true);
+      expect(response.body.updatedCount).toBeGreaterThanOrEqual(4);
+      expect(response.body.participationTypeCounts).toEqual(
+        expect.objectContaining({
+          TYPE_1: expect.any(Number),
+          TYPE_2: expect.any(Number),
+          TYPE_3: expect.any(Number),
+        }),
+      );
+      expect(response.body.programTypeCounts).toEqual(
+        expect.objectContaining({
+          PUBLIC_SERVICE: expect.any(Number),
+          COMPETENCY: expect.any(Number),
+          COMMUNITY: expect.any(Number),
+        }),
+      );
+      const detailResponse = await get(pool + '/1')
+        .query({ section: 'ADMIN' })
+        .expect(200);
+      expect(['TYPE_1', 'TYPE_2', 'TYPE_3']).toContain(
+        detailResponse.body.participationType,
+      );
+      expect(['PUBLIC_SERVICE', 'COMPETENCY', 'COMMUNITY']).toContain(
+        detailResponse.body.programType,
+      );
+      expect(detailResponse.body.seniorSelection).toBeGreaterThanOrEqual(70);
+      expect(detailResponse.body.seniorSelection).toBeLessThanOrEqual(100);
     });
     it('③의 일자리와 ⑥의 접수 행을 조회해 클럽별 정원·최근 제안·문의 수를 대조한다', async () => {
       const phone = () => '010' + String(randomInt(100000000)).padStart(8, '0');
