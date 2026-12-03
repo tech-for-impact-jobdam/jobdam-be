@@ -24,6 +24,8 @@ export type CommuteEstimate = {
   totalWalkMinutes: number | null;
   longestWalkMinutes: number | null;
   transfers: number | null;
+  stairs: boolean | null;
+  slope: boolean | null;
 };
 
 const MAP_PROVIDER = 'KAKAO_MAP';
@@ -157,6 +159,8 @@ export class CommuteService {
         totalWalkMinutes: route.totalWalkMinutes,
         longestWalkMinutes: route.longestWalkMinutes,
         transfers: route.transfers,
+        stairs: null,
+        slope: null,
       };
     }
     const inserted = await this.db
@@ -179,6 +183,8 @@ export class CommuteService {
       totalWalkMinutes: route.totalWalkMinutes,
       longestWalkMinutes: route.longestWalkMinutes,
       transfers: route.transfers,
+      stairs: null,
+      slope: null,
     };
   }
 
@@ -192,6 +198,8 @@ export class CommuteService {
       totalWalkMinutes: row.totalWalkMinutes,
       longestWalkMinutes: row.longestWalkMinutes,
       transfers: row.transfers,
+      stairs: row.stairs,
+      slope: row.slope,
     };
   }
 

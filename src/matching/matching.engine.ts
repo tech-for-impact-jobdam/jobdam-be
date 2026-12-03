@@ -444,6 +444,8 @@ export class MatchingEngine {
                   totalWalkMinutes: estimate.totalWalkMinutes,
                   longestWalkMinutes: estimate.longestWalkMinutes,
                   transfers: estimate.transfers,
+                  stairs: estimate.stairs,
+                  slope: estimate.slope,
                   commuteEstimateId: estimate.id,
                 }));
               if (best)
@@ -452,6 +454,8 @@ export class MatchingEngine {
                   totalWalkMinutes: best.estimate.totalWalkMinutes,
                   longestWalkMinutes: best.estimate.longestWalkMinutes,
                   transfers: best.estimate.transfers,
+                  stairs: best.estimate.stairs,
+                  slope: best.estimate.slope,
                   commuteEstimateId: best.estimate.id,
                   routeMode: best.routeMode,
                   routes: routeOptions,
