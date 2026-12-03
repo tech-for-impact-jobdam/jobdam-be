@@ -396,7 +396,8 @@ export class MatchingEngine {
           batch.map(async (target) => {
             if (
               commuteConstraint ||
-              !commuteModes.includes('TRANSIT') ||
+              (!commuteModes.includes('TRANSIT') &&
+                !commuteModes.includes('CAR')) ||
               !row.address ||
               !target.address ||
               !target.workStartTime ||
@@ -404,18 +405,38 @@ export class MatchingEngine {
             )
               return;
             try {
-              const estimate = await this.commute.estimate({
-                originAddress: row.address,
-                destinationAddress: target.address,
-                departureTime: target.workStartTime,
-                workDays: target.workDays,
-              });
-              commuteByJobId[String(target.id)] = {
-                durationMinutes: estimate.durationMinutes,
-                totalWalkMinutes: estimate.totalWalkMinutes,
-                transfers: estimate.transfers,
-                commuteEstimateId: estimate.id,
-              };
+              const estimates = await Promise.allSettled(
+                commuteModes
+                  .filter((mode) => mode === 'TRANSIT' || mode === 'CAR')
+                  .map(async (routeMode) => {
+                    const estimate = await this.commute.estimate({
+                      originAddress: row.address as string,
+                      destinationAddress: target.address as string,
+                      departureTime: target.workStartTime as string,
+                      workDays: target.workDays as string[],
+                      routeMode: routeMode as 'TRANSIT' | 'CAR',
+                    });
+                    return { routeMode, estimate };
+                  }),
+              );
+              const best = estimates
+                .flatMap((result) =>
+                  result.status === 'fulfilled' ? [result.value] : [],
+                )
+                .filter(({ estimate }) => estimate.durationMinutes !== null)
+                .sort(
+                  (left, right) =>
+                    (left.estimate.durationMinutes ?? Number.MAX_SAFE_INTEGER) -
+                    (right.estimate.durationMinutes ?? Number.MAX_SAFE_INTEGER),
+                )[0];
+              if (best)
+                commuteByJobId[String(target.id)] = {
+                  durationMinutes: best.estimate.durationMinutes,
+                  totalWalkMinutes: best.estimate.totalWalkMinutes,
+                  transfers: best.estimate.transfers,
+                  commuteEstimateId: best.estimate.id,
+                  routeMode: best.routeMode,
+                };
             } catch {
               // Missing provider configuration, geocoding failure, or a route error
               // is represented as missing commute data and becomes REVIEW.

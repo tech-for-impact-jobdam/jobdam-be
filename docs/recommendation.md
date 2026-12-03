@@ -16,7 +16,7 @@ BE가 DB에서 매칭 대상·필수조건·경력 데이터를 조회한 뒤 re
 
 1. BE가 선택된 시니어·일자리와 필수조건을 DB에서 읽습니다.
 2. 주소·근무시간·근무요일을 기준으로 `commute_estimate` 캐시를 조회합니다.
-3. 캐시가 없으면 Kakao 주소 검색·대중교통 길찾기를 호출하고 정규화한 결과만 저장합니다.
+3. 캐시가 없으면 Kakao 주소 검색 후 시니어가 허용한 대중교통·자동차 길찾기를 호출하고, 가장 짧은 성공 경로를 정규화해 저장합니다.
 4. BE가 통근 결과를 포함한 요청을 recommendation에 전달합니다.
 5. recommendation이 필수조건 검사 또는 용량을 고려한 최적 배치를 수행합니다.
 6. BE가 후보·결과를 현재 `matching_run`에 귀속해 저장하고 API 응답을 반환합니다.
@@ -26,9 +26,11 @@ BE가 DB에서 매칭 대상·필수조건·경력 데이터를 조회한 뒤 re
 | 변수 | 용도 |
 |---|---|
 | `KAKAO_REST_API_KEY` | Kakao Local/Routing REST API 인증 키 |
+| `KAKAO_MOBILITY_REST_API_KEY` | Kakao Mobility 자동차 길찾기 REST API 인증 키 |
 | `COMMUTE_CACHE_HASH_SALT` | 주소를 캐시 키로 만들 때 사용하는 서버 전용 salt |
 | `COMMUTE_CACHE_TTL_SECONDS` | 통근 결과 캐시 유효시간. 기본 86400초 |
 | `COMMUTE_PROVIDER_VERSION` | 결과 재사용 기준에 포함되는 제공자 버전. 기본 `kakao-rest-v1` |
+| `COMMUTE_MOBILITY_PROVIDER_VERSION` | 자동차 결과 재사용 기준에 포함되는 제공자 버전. 기본 `kakao-mobility-v1` |
 
 Kakao 원문 응답이나 주소 자체는 DB에 저장하지 않고, 좌표·경로 응답은 BE 메모리 또는 `commute_estimate`의 정규화된 필드로만 사용합니다. 실제 운영에서는 Kakao 키와 salt를 배포 환경의 secret으로 주입합니다.
 

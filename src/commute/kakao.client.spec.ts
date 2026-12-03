@@ -67,4 +67,37 @@ describe('KakaoCommuteClient', () => {
       },
     });
   });
+
+  it('calls Kakao Mobility for a car route with the mobility key', async () => {
+    vi.stubEnv('KAKAO_MOBILITY_REST_API_KEY', 'mobility-key');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          routes: [
+            {
+              result_code: 0,
+              result_msg: '길찾기 성공',
+              summary: {
+                priority: 'RECOMMEND',
+                distance: 19032,
+                duration: 3494,
+                fare: { toll: 0, taxi: 22200 },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await expect(
+      client.car({ x: 127.1, y: 37.4 }, { x: 127.2, y: 37.5 }),
+    ).resolves.toMatchObject({ durationMinutes: 59, totalWalkMinutes: null });
+    const [url, options] = vi.mocked(fetch).mock.calls[0] as [URL, RequestInit];
+    expect(url.origin).toBe('https://apis-navi.kakaomobility.com');
+    expect(url.pathname).toBe('/v1/directions');
+    expect(new Headers(options.headers).get('Authorization')).toBe(
+      'KakaoAK mobility-key',
+    );
+  });
 });

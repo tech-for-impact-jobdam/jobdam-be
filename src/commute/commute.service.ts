@@ -14,6 +14,7 @@ export type CommuteRequest = {
   destinationAddress: string;
   departureTime: string;
   workDays: string[];
+  routeMode?: 'TRANSIT' | 'CAR';
 };
 
 export type CommuteEstimate = {
@@ -24,10 +25,12 @@ export type CommuteEstimate = {
   transfers: number | null;
 };
 
-const PROVIDER = 'KAKAO';
-const ROUTE_MODE = 'TRANSIT' as const;
-const PROVIDER_VERSION =
+const MAP_PROVIDER = 'KAKAO_MAP';
+const MOBILITY_PROVIDER = 'KAKAO_MOBILITY';
+const MAP_PROVIDER_VERSION =
   process.env.COMMUTE_PROVIDER_VERSION ?? 'kakao-rest-v1';
+const MOBILITY_PROVIDER_VERSION =
+  process.env.COMMUTE_MOBILITY_PROVIDER_VERSION ?? 'kakao-mobility-v1';
 
 @Injectable()
 export class CommuteService {
@@ -39,6 +42,12 @@ export class CommuteService {
   ) {}
 
   async estimate(input: CommuteRequest): Promise<CommuteEstimate> {
+    const routeMode = input.routeMode ?? 'TRANSIT';
+    const provider = routeMode === 'CAR' ? MOBILITY_PROVIDER : MAP_PROVIDER;
+    const providerVersion =
+      routeMode === 'CAR'
+        ? MOBILITY_PROVIDER_VERSION
+        : MAP_PROVIDER_VERSION;
     const originKey = this.key(input.originAddress);
     const destinationKey = this.key(input.destinationAddress);
     const workDaysHash = this.hash(JSON.stringify([...input.workDays].sort()));
@@ -50,11 +59,11 @@ export class CommuteService {
         and(
           eq(commuteEstimate.originKey, originKey),
           eq(commuteEstimate.destinationKey, destinationKey),
-          eq(commuteEstimate.routeMode, ROUTE_MODE),
+          eq(commuteEstimate.routeMode, routeMode),
           eq(commuteEstimate.departureTime, input.departureTime),
           eq(commuteEstimate.workDaysHash, workDaysHash),
-          eq(commuteEstimate.provider, PROVIDER),
-          eq(commuteEstimate.providerVersion, PROVIDER_VERSION),
+          eq(commuteEstimate.provider, provider),
+          eq(commuteEstimate.providerVersion, providerVersion),
           gt(commuteEstimate.expiresAt, now),
         ),
       )
@@ -66,8 +75,20 @@ export class CommuteService {
         this.geocodeCached(input.originAddress),
         this.geocodeCached(input.destinationAddress),
       ]);
-      const route = await this.kakao.transit(origin, destination);
-      return this.save(input, originKey, destinationKey, workDaysHash, route);
+      const route =
+        routeMode === 'CAR'
+          ? await this.kakao.car(origin, destination)
+          : await this.kakao.transit(origin, destination);
+      return this.save(
+        input,
+        originKey,
+        destinationKey,
+        workDaysHash,
+        route,
+        routeMode,
+        provider,
+        providerVersion,
+      );
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException('Commute estimate failed');
@@ -89,17 +110,20 @@ export class CommuteService {
     destinationKey: string,
     workDaysHash: string,
     route: TransitRoute,
+    routeMode: 'TRANSIT' | 'CAR',
+    provider: string,
+    providerVersion: string,
   ): Promise<CommuteEstimate> {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.ttlMs());
     const cacheWhere = and(
       eq(commuteEstimate.originKey, originKey),
       eq(commuteEstimate.destinationKey, destinationKey),
-      eq(commuteEstimate.routeMode, ROUTE_MODE),
+      eq(commuteEstimate.routeMode, routeMode),
       eq(commuteEstimate.departureTime, input.departureTime),
       eq(commuteEstimate.workDaysHash, workDaysHash),
-      eq(commuteEstimate.provider, PROVIDER),
-      eq(commuteEstimate.providerVersion, PROVIDER_VERSION),
+      eq(commuteEstimate.provider, provider),
+      eq(commuteEstimate.providerVersion, providerVersion),
     );
     const [existing] = await this.db
       .select({ id: commuteEstimate.id })
@@ -136,11 +160,11 @@ export class CommuteService {
       .values({
         originKey,
         destinationKey,
-        routeMode: ROUTE_MODE,
+        routeMode,
         departureTime: input.departureTime,
         workDaysHash,
-        provider: PROVIDER,
-        providerVersion: PROVIDER_VERSION,
+        provider,
+        providerVersion,
         ...values,
       })
       .$returningId();

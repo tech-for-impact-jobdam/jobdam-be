@@ -28,7 +28,21 @@ type KakaoTransitResponse = {
   }>;
 };
 
+type KakaoCarResponse = {
+  routes?: Array<{
+    result_code?: number;
+    result_msg?: string;
+    summary?: {
+      distance?: number;
+      duration?: number;
+      priority?: string;
+      fare?: { toll?: number; taxi?: number };
+    };
+  }>;
+};
+
 const KAKAO_BASE_URL = 'https://dapi.kakao.com';
+const KAKAO_MOBILITY_BASE_URL = 'https://apis-navi.kakaomobility.com';
 
 @Injectable()
 export class KakaoCommuteClient {
@@ -41,10 +55,19 @@ export class KakaoCommuteClient {
     return key;
   }
 
+  private get mobilityApiKey() {
+    const key = process.env.KAKAO_MOBILITY_REST_API_KEY;
+    if (!key)
+      throw new ServiceUnavailableException(
+        'Kakao Mobility commute provider is not configured',
+      );
+    return key;
+  }
+
   async geocode(address: string): Promise<Coordinate> {
     const url = new URL('/v2/local/search/address.json', KAKAO_BASE_URL);
     url.searchParams.set('query', address);
-    const body = await this.request<KakaoAddressResponse>(url);
+    const body = await this.request<KakaoAddressResponse>(url, this.apiKey);
     const document = body.documents?.[0];
     const x = Number(document?.x);
     const y = Number(document?.y);
@@ -64,7 +87,7 @@ export class KakaoCommuteClient {
     url.searchParams.set('start_y', String(origin.y));
     url.searchParams.set('end_x', String(destination.x));
     url.searchParams.set('end_y', String(destination.y));
-    const body = await this.request<KakaoTransitResponse>(url);
+    const body = await this.request<KakaoTransitResponse>(url, this.apiKey);
     const route = body.routes?.[0];
     const totalSeconds = route?.properties?.totalTime;
     if (body.status !== 'OK' || !route || !Number.isFinite(totalSeconds))
@@ -86,11 +109,48 @@ export class KakaoCommuteClient {
     };
   }
 
-  private async request<T>(url: URL): Promise<T> {
+  async car(
+    origin: Coordinate,
+    destination: Coordinate,
+  ): Promise<TransitRoute> {
+    const url = new URL('/v1/directions', KAKAO_MOBILITY_BASE_URL);
+    url.searchParams.set('origin', `${origin.x},${origin.y}`);
+    url.searchParams.set('destination', `${destination.x},${destination.y}`);
+    url.searchParams.set('priority', 'RECOMMEND');
+    url.searchParams.set('summary', 'true');
+    const body = await this.request<KakaoCarResponse>(
+      url,
+      this.mobilityApiKey,
+    );
+    const route = body.routes?.[0];
+    const durationSeconds = route?.summary?.duration;
+    if (
+      route?.result_code !== 0 ||
+      !route.summary ||
+      !Number.isFinite(durationSeconds)
+    )
+      throw new ServiceUnavailableException(
+        route?.result_msg ?? 'Kakao Mobility returned no car route',
+      );
+    return {
+      durationMinutes: Math.ceil(Number(durationSeconds) / 60),
+      totalWalkMinutes: null,
+      transfers: null,
+      routeDetail: {
+        routeType: 'CAR',
+        priority: route.summary.priority ?? 'RECOMMEND',
+        totalDistanceMeters: route.summary.distance ?? null,
+        toll: route.summary.fare?.toll ?? null,
+        taxiFare: route.summary.fare?.taxi ?? null,
+      },
+    };
+  }
+
+  private async request<T>(url: URL, apiKey: string): Promise<T> {
     let response: Response;
     try {
       response = await fetch(url, {
-        headers: { Authorization: `KakaoAK ${this.apiKey}` },
+        headers: { Authorization: `KakaoAK ${apiKey}` },
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
       });
