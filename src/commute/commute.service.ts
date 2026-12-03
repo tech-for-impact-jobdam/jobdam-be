@@ -8,6 +8,10 @@ import { and, eq, gt } from 'drizzle-orm';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
 import { commuteEstimate } from '../db/schema.js';
 import { KakaoCommuteClient, type TransitRoute } from './kakao.client.js';
+import {
+  OpenRouteServiceClient,
+  type WalkingAccessibility,
+} from './openrouteservice.client.js';
 
 export type CommuteRequest = {
   originAddress: string;
@@ -31,7 +35,7 @@ export type CommuteEstimate = {
 const MAP_PROVIDER = 'KAKAO_MAP';
 const MOBILITY_PROVIDER = 'KAKAO_MOBILITY';
 const MAP_PROVIDER_VERSION =
-  process.env.COMMUTE_PROVIDER_VERSION ?? 'kakao-rest-v1';
+  process.env.COMMUTE_PROVIDER_VERSION ?? 'kakao-rest-v1+ors-accessibility-v1';
 const MOBILITY_PROVIDER_VERSION =
   process.env.COMMUTE_MOBILITY_PROVIDER_VERSION ?? 'kakao-mobility-v1';
 
@@ -42,6 +46,7 @@ export class CommuteService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly kakao: KakaoCommuteClient,
+    private readonly openRouteService: OpenRouteServiceClient,
   ) {}
 
   async estimate(input: CommuteRequest): Promise<CommuteEstimate> {
@@ -84,6 +89,12 @@ export class CommuteService {
           : routeMode === 'WALK'
             ? await this.kakao.walk(origin, destination)
           : await this.kakao.transit(origin, destination);
+      const accessibility =
+        routeMode === 'WALK'
+          ? await this.openRouteService
+              .walkingAccessibility(origin, destination)
+              .catch(() => null)
+          : null;
       return this.save(
         input,
         originKey,
@@ -93,6 +104,7 @@ export class CommuteService {
         routeMode,
         provider,
         providerVersion,
+        accessibility,
       );
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
@@ -118,6 +130,7 @@ export class CommuteService {
     routeMode: 'TRANSIT' | 'WALK' | 'CAR',
     provider: string,
     providerVersion: string,
+    accessibility: WalkingAccessibility | null,
   ): Promise<CommuteEstimate> {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.ttlMs());
@@ -141,9 +154,11 @@ export class CommuteService {
       totalWalkMinutes: route.totalWalkMinutes,
       longestWalkMinutes: route.longestWalkMinutes,
       transfers: route.transfers,
-      stairs: null,
-      slope: null,
-      routeDetail: route.routeDetail,
+      stairs: accessibility?.stairs ?? null,
+      slope: accessibility?.slope ?? null,
+      routeDetail: accessibility
+        ? { ...route.routeDetail, accessibility: accessibility.routeDetail }
+        : route.routeDetail,
       calculatedAt: now,
       expiresAt,
     };
@@ -159,8 +174,8 @@ export class CommuteService {
         totalWalkMinutes: route.totalWalkMinutes,
         longestWalkMinutes: route.longestWalkMinutes,
         transfers: route.transfers,
-        stairs: null,
-        slope: null,
+        stairs: accessibility?.stairs ?? null,
+        slope: accessibility?.slope ?? null,
       };
     }
     const inserted = await this.db
@@ -183,8 +198,8 @@ export class CommuteService {
       totalWalkMinutes: route.totalWalkMinutes,
       longestWalkMinutes: route.longestWalkMinutes,
       transfers: route.transfers,
-      stairs: null,
-      slope: null,
+      stairs: accessibility?.stairs ?? null,
+      slope: accessibility?.slope ?? null,
     };
   }
 
