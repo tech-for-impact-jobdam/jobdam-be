@@ -296,18 +296,18 @@ export const completenessSchema = objectSchema({
   requiredCount: {
     type: 'integer',
     minimum: 1,
-    description: '필수 기본정보 3개 + 필수 문항 수',
+    description: '필수 기본정보 2개 + 필수 문항 수',
   },
   completedCount: { type: 'integer', minimum: 0 },
-  missingBasicInfo: array(enumeration(['birthDate', 'address', 'programType'])),
+  missingBasicInfo: array(enumeration(['birthDate', 'address'])),
   missingFields: array(str),
 });
 const completenessExample = {
   isComplete: false,
-  percent: 73,
-  requiredCount: 19,
+  percent: 77,
+  requiredCount: 18,
   completedCount: 14,
-  missingBasicInfo: ['birthDate', 'address', 'programType'],
+  missingBasicInfo: ['birthDate', 'address'],
   missingFields: ['COMMUTE', 'WALKING'],
 };
 

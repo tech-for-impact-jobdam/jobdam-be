@@ -89,7 +89,7 @@ const notCreated = () =>
 const consentRequired = () =>
   new AuthError(403, 'CONSENT_REQUIRED', '인터뷰·AI 처리 동의가 필요합니다.');
 const textItems = new Set<string>(TEXT_ITEM_CODES);
-const BASIC_INFO_REQUIRED = ['birthDate', 'address', 'programType'] as const;
+const BASIC_INFO_REQUIRED = ['birthDate', 'address'] as const;
 const experienceOrder: ExperienceType[] = [
   'CAREER',
   'LIFE',
@@ -286,7 +286,7 @@ export class SeniorProfileService {
         return !answeredFields.has(field.id);
       })
       .map((field) => field.code);
-    // 필수 기본정보 3개와 필수 문항을 한 칸씩 같은 무게로 센다.
+    // 필수 기본정보 2개와 필수 문항을 한 칸씩 같은 무게로 센다.
     const requiredCount = BASIC_INFO_REQUIRED.length + requiredFields.length;
     const completedCount =
       requiredCount - missingBasicInfo.length - missingFields.length;
