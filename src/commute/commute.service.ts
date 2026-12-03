@@ -14,7 +14,7 @@ export type CommuteRequest = {
   destinationAddress: string;
   departureTime: string;
   workDays: string[];
-  routeMode?: 'TRANSIT' | 'CAR';
+  routeMode?: 'TRANSIT' | 'WALK' | 'CAR';
 };
 
 export type CommuteEstimate = {
@@ -78,6 +78,8 @@ export class CommuteService {
       const route =
         routeMode === 'CAR'
           ? await this.kakao.car(origin, destination)
+          : routeMode === 'WALK'
+            ? await this.kakao.walk(origin, destination)
           : await this.kakao.transit(origin, destination);
       return this.save(
         input,
@@ -110,7 +112,7 @@ export class CommuteService {
     destinationKey: string,
     workDaysHash: string,
     route: TransitRoute,
-    routeMode: 'TRANSIT' | 'CAR',
+    routeMode: 'TRANSIT' | 'WALK' | 'CAR',
     provider: string,
     providerVersion: string,
   ): Promise<CommuteEstimate> {

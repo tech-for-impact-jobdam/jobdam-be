@@ -41,6 +41,14 @@ type KakaoCarResponse = {
   }>;
 };
 
+type KakaoWalkingResponse = {
+  routes?: Array<{
+    result_code?: number;
+    result_message?: string;
+    summary?: { distance?: number; duration?: number };
+  }>;
+};
+
 const KAKAO_BASE_URL = 'https://dapi.kakao.com';
 const KAKAO_MOBILITY_BASE_URL = 'https://apis-navi.kakaomobility.com';
 
@@ -146,11 +154,45 @@ export class KakaoCommuteClient {
     };
   }
 
+  async walk(
+    origin: Coordinate,
+    destination: Coordinate,
+  ): Promise<TransitRoute> {
+    const url = new URL('/v2/routing/walk', KAKAO_BASE_URL);
+    url.searchParams.set('start_x', String(origin.x));
+    url.searchParams.set('start_y', String(origin.y));
+    url.searchParams.set('end_x', String(destination.x));
+    url.searchParams.set('end_y', String(destination.y));
+    const body = await this.request<KakaoWalkingResponse>(url, this.apiKey);
+    const route = body.routes?.[0];
+    const durationSeconds = route?.summary?.duration;
+    if (
+      route?.result_code !== 0 ||
+      !route.summary ||
+      !Number.isFinite(durationSeconds)
+    )
+      throw new ServiceUnavailableException(
+        route?.result_message ?? 'Kakao returned no walking route',
+      );
+    return {
+      durationMinutes: Math.ceil(Number(durationSeconds) / 60),
+      totalWalkMinutes: Math.ceil(Number(durationSeconds) / 60),
+      transfers: null,
+      routeDetail: {
+        routeType: 'WALK',
+        totalDistanceMeters: route.summary.distance ?? null,
+      },
+    };
+  }
+
   private async request<T>(url: URL, apiKey: string): Promise<T> {
     let response: Response;
     try {
       response = await fetch(url, {
-        headers: { Authorization: `KakaoAK ${apiKey}` },
+        headers: {
+          Authorization: `KakaoAK ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
         signal: AbortSignal.timeout(5000),
         redirect: 'error',
       });

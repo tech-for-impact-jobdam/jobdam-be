@@ -100,4 +100,28 @@ describe('KakaoCommuteClient', () => {
       'KakaoAK mobility-key',
     );
   });
+
+  it('normalizes a Kakao walking route', async () => {
+    vi.stubEnv('KAKAO_REST_API_KEY', 'test-key');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          routes: [
+            {
+              result_code: 0,
+              result_message: '길찾기 성공',
+              summary: { distance: 900, duration: 720 },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await expect(
+      client.walk({ x: 127.1, y: 37.4 }, { x: 127.2, y: 37.5 }),
+    ).resolves.toMatchObject({ durationMinutes: 12, totalWalkMinutes: 12 });
+    const [url] = vi.mocked(fetch).mock.calls[0] as [URL, RequestInit];
+    expect(url.href).toContain('https://dapi.kakao.com/v2/routing/walk');
+  });
 });

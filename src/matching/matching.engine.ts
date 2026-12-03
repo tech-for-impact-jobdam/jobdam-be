@@ -397,6 +397,7 @@ export class MatchingEngine {
             if (
               commuteConstraint ||
               (!commuteModes.includes('TRANSIT') &&
+                !commuteModes.includes('WALK') &&
                 !commuteModes.includes('CAR')) ||
               !row.address ||
               !target.address ||
@@ -407,14 +408,17 @@ export class MatchingEngine {
             try {
               const estimates = await Promise.allSettled(
                 commuteModes
-                  .filter((mode) => mode === 'TRANSIT' || mode === 'CAR')
+                  .filter(
+                    (mode) =>
+                      mode === 'TRANSIT' || mode === 'WALK' || mode === 'CAR',
+                  )
                   .map(async (routeMode) => {
                     const estimate = await this.commute.estimate({
                       originAddress: row.address as string,
                       destinationAddress: target.address as string,
                       departureTime: target.workStartTime as string,
                       workDays: target.workDays as string[],
-                      routeMode: routeMode as 'TRANSIT' | 'CAR',
+                      routeMode: routeMode as 'TRANSIT' | 'WALK' | 'CAR',
                     });
                     return { routeMode, estimate };
                   }),
@@ -429,6 +433,18 @@ export class MatchingEngine {
                     (left.estimate.durationMinutes ?? Number.MAX_SAFE_INTEGER) -
                     (right.estimate.durationMinutes ?? Number.MAX_SAFE_INTEGER),
                 )[0];
+              const routeOptions = estimates
+                .flatMap((result) =>
+                  result.status === 'fulfilled' ? [result.value] : [],
+                )
+                .filter(({ estimate }) => estimate.durationMinutes !== null)
+                .map(({ routeMode, estimate }) => ({
+                  routeMode,
+                  durationMinutes: estimate.durationMinutes,
+                  totalWalkMinutes: estimate.totalWalkMinutes,
+                  transfers: estimate.transfers,
+                  commuteEstimateId: estimate.id,
+                }));
               if (best)
                 commuteByJobId[String(target.id)] = {
                   durationMinutes: best.estimate.durationMinutes,
@@ -436,6 +452,7 @@ export class MatchingEngine {
                   transfers: best.estimate.transfers,
                   commuteEstimateId: best.estimate.id,
                   routeMode: best.routeMode,
+                  routes: routeOptions,
                 };
             } catch {
               // Missing provider configuration, geocoding failure, or a route error
