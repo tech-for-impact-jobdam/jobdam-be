@@ -3,6 +3,11 @@ import { AuthModule } from '../auth/auth.module.js';
 import { MatchingController } from './matching.controller.js';
 import { MatchingService } from './matching.service.js';
 import { MatchingMockService } from './matching.mock.js';
+import { CommuteModule } from '../commute/commute.module.js';
 
-@Module({ imports: [AuthModule], controllers: [MatchingController], providers: [MatchingService, MatchingMockService] })
+@Module({
+  imports: [AuthModule, CommuteModule],
+  controllers: [MatchingController],
+  providers: [MatchingService, MatchingMockService],
+})
 export class MatchingModule {}
