@@ -48,6 +48,7 @@ describe('KakaoCommuteClient', () => {
               steps: [
                 { properties: { type: 'WALKING', time: 120 } },
                 { properties: { type: 'BUS', time: 1995 } },
+                { properties: { type: 'WALKING', time: 180 } },
               ],
             },
           ],
@@ -59,7 +60,8 @@ describe('KakaoCommuteClient', () => {
       client.transit({ x: 127.1, y: 37.4 }, { x: 127.2, y: 37.5 }),
     ).resolves.toEqual({
       durationMinutes: 36,
-      totalWalkMinutes: 2,
+      totalWalkMinutes: 5,
+      longestWalkMinutes: 3,
       transfers: 2,
       routeDetail: {
         routeType: 'BUS_AND_SUBWAY',
@@ -92,7 +94,11 @@ describe('KakaoCommuteClient', () => {
 
     await expect(
       client.car({ x: 127.1, y: 37.4 }, { x: 127.2, y: 37.5 }),
-    ).resolves.toMatchObject({ durationMinutes: 59, totalWalkMinutes: null });
+    ).resolves.toMatchObject({
+      durationMinutes: 59,
+      totalWalkMinutes: null,
+      longestWalkMinutes: null,
+    });
     const [url, options] = vi.mocked(fetch).mock.calls[0] as [URL, RequestInit];
     expect(url.origin).toBe('https://apis-navi.kakaomobility.com');
     expect(url.pathname).toBe('/v1/directions');
@@ -120,7 +126,11 @@ describe('KakaoCommuteClient', () => {
 
     await expect(
       client.walk({ x: 127.1, y: 37.4 }, { x: 127.2, y: 37.5 }),
-    ).resolves.toMatchObject({ durationMinutes: 12, totalWalkMinutes: 12 });
+    ).resolves.toMatchObject({
+      durationMinutes: 12,
+      totalWalkMinutes: 12,
+      longestWalkMinutes: 12,
+    });
     const [url] = vi.mocked(fetch).mock.calls[0] as [URL, RequestInit];
     expect(url.href).toContain('https://dapi.kakao.com/v2/routing/walk');
   });

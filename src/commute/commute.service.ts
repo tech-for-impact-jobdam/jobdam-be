@@ -22,6 +22,7 @@ export type CommuteEstimate = {
   status: 'SUCCESS' | 'FAILED';
   durationMinutes: number | null;
   totalWalkMinutes: number | null;
+  longestWalkMinutes: number | null;
   transfers: number | null;
 };
 
@@ -136,7 +137,7 @@ export class CommuteService {
       status: 'SUCCESS' as const,
       durationMinutes: route.durationMinutes,
       totalWalkMinutes: route.totalWalkMinutes,
-      longestWalkMinutes: null,
+      longestWalkMinutes: route.longestWalkMinutes,
       transfers: route.transfers,
       stairs: null,
       slope: null,
@@ -154,6 +155,7 @@ export class CommuteService {
         status: 'SUCCESS',
         durationMinutes: route.durationMinutes,
         totalWalkMinutes: route.totalWalkMinutes,
+        longestWalkMinutes: route.longestWalkMinutes,
         transfers: route.transfers,
       };
     }
@@ -175,6 +177,7 @@ export class CommuteService {
       status: 'SUCCESS',
       durationMinutes: route.durationMinutes,
       totalWalkMinutes: route.totalWalkMinutes,
+      longestWalkMinutes: route.longestWalkMinutes,
       transfers: route.transfers,
     };
   }
@@ -187,6 +190,7 @@ export class CommuteService {
       status: row.status,
       durationMinutes: row.durationMinutes,
       totalWalkMinutes: row.totalWalkMinutes,
+      longestWalkMinutes: row.longestWalkMinutes,
       transfers: row.transfers,
     };
   }

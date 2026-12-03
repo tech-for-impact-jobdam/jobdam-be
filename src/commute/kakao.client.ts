@@ -5,6 +5,7 @@ export type Coordinate = { x: number; y: number };
 export type TransitRoute = {
   durationMinutes: number;
   totalWalkMinutes: number | null;
+  longestWalkMinutes: number | null;
   transfers: number | null;
   routeDetail: Record<string, unknown>;
 };
@@ -101,13 +102,26 @@ export class KakaoCommuteClient {
     if (body.status !== 'OK' || !route || !Number.isFinite(totalSeconds))
       throw new ServiceUnavailableException('Kakao returned no transit route');
     const steps = route.steps ?? [];
-    const totalWalkSeconds = steps
-      .filter((step) => step.properties?.type === 'WALKING')
-      .reduce((sum, step) => sum + (step.properties?.time ?? 0), 0);
+    let totalWalkSeconds = 0;
+    let currentWalkSeconds = 0;
+    let longestWalkSeconds = 0;
+    for (const step of steps) {
+      if (step.properties?.type === 'WALKING') {
+        const seconds = step.properties?.time ?? 0;
+        totalWalkSeconds += seconds;
+        currentWalkSeconds += seconds;
+        longestWalkSeconds = Math.max(longestWalkSeconds, currentWalkSeconds);
+      } else {
+        currentWalkSeconds = 0;
+      }
+    }
     return {
       durationMinutes: Math.ceil(Number(totalSeconds) / 60),
       totalWalkMinutes: totalWalkSeconds
         ? Math.ceil(totalWalkSeconds / 60)
+        : null,
+      longestWalkMinutes: longestWalkSeconds
+        ? Math.ceil(longestWalkSeconds / 60)
         : null,
       transfers: route.properties?.transfers ?? null,
       routeDetail: {
@@ -143,6 +157,7 @@ export class KakaoCommuteClient {
     return {
       durationMinutes: Math.ceil(Number(durationSeconds) / 60),
       totalWalkMinutes: null,
+      longestWalkMinutes: null,
       transfers: null,
       routeDetail: {
         routeType: 'CAR',
@@ -177,6 +192,7 @@ export class KakaoCommuteClient {
     return {
       durationMinutes: Math.ceil(Number(durationSeconds) / 60),
       totalWalkMinutes: Math.ceil(Number(durationSeconds) / 60),
+      longestWalkMinutes: Math.ceil(Number(durationSeconds) / 60),
       transfers: null,
       routeDetail: {
         routeType: 'WALK',

@@ -442,6 +442,7 @@ export class MatchingEngine {
                   routeMode,
                   durationMinutes: estimate.durationMinutes,
                   totalWalkMinutes: estimate.totalWalkMinutes,
+                  longestWalkMinutes: estimate.longestWalkMinutes,
                   transfers: estimate.transfers,
                   commuteEstimateId: estimate.id,
                 }));
@@ -449,6 +450,7 @@ export class MatchingEngine {
                 commuteByJobId[String(target.id)] = {
                   durationMinutes: best.estimate.durationMinutes,
                   totalWalkMinutes: best.estimate.totalWalkMinutes,
+                  longestWalkMinutes: best.estimate.longestWalkMinutes,
                   transfers: best.estimate.transfers,
                   commuteEstimateId: best.estimate.id,
                   routeMode: best.routeMode,
