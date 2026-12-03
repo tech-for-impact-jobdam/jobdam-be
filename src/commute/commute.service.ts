@@ -31,6 +31,8 @@ const PROVIDER_VERSION =
 
 @Injectable()
 export class CommuteService {
+  private readonly coordinates = new Map<string, { x: number; y: number }>();
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
     private readonly kakao: KakaoCommuteClient,
@@ -61,8 +63,8 @@ export class CommuteService {
 
     try {
       const [origin, destination] = await Promise.all([
-        this.kakao.geocode(input.originAddress),
-        this.kakao.geocode(input.destinationAddress),
+        this.geocodeCached(input.originAddress),
+        this.geocodeCached(input.destinationAddress),
       ]);
       const route = await this.kakao.transit(origin, destination);
       return this.save(input, originKey, destinationKey, workDaysHash, route);
@@ -70,6 +72,15 @@ export class CommuteService {
       if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException('Commute estimate failed');
     }
+  }
+
+  private async geocodeCached(address: string) {
+    const key = address.trim();
+    const cached = this.coordinates.get(key);
+    if (cached) return cached;
+    const coordinate = await this.kakao.geocode(key);
+    this.coordinates.set(key, coordinate);
+    return coordinate;
   }
 
   private async save(

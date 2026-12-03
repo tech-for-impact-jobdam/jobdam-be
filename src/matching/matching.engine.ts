@@ -1,0 +1,420 @@
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import { DRIZZLE, type Database } from '../db/database.tokens.js';
+import {
+  job,
+  jobRequirementItem,
+  matchingCandidate,
+  matchingResult,
+  matchingRunCandidate,
+  profileItem,
+  seniorExperience,
+  seniorProfile,
+  seniorProfileAnswer,
+} from '../db/schema.js';
+import { CommuteService } from '../commute/commute.service.js';
+import {
+  RecommendationClient,
+  type MatchingRequest,
+} from '../recommendation/recommendation.client.js';
+
+type CandidatePayload = {
+  seniorId: number;
+  jobId: number;
+  feasibility: 'FEASIBLE' | 'REVIEW' | 'INFEASIBLE';
+  fitScore: number | null;
+  isExcluded: boolean;
+  exclusionReason?: string | null;
+  exclusionNote?: string | null;
+  detail: Record<string, unknown>;
+};
+
+type ResultPayload = {
+  seniorId: number;
+  jobId: number | null;
+  outcome: 'ASSIGNED' | 'UNASSIGNED';
+  fitScore: number | null;
+  detail: Record<string, unknown>;
+};
+
+@Injectable()
+export class MatchingEngine {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    private readonly commute: CommuteService,
+    private readonly recommendation: RecommendationClient,
+  ) {}
+
+  async execute(
+    runId: number,
+    recruitmentId: number,
+    operation: 'CHECK' | 'OPTIMIZE' | 'RECOMPUTE',
+    seniorIds: number[],
+    jobIds: number[],
+    parentRunId: number | null,
+  ) {
+    const request = await this.buildRequest(
+      runId,
+      recruitmentId,
+      seniorIds,
+      jobIds,
+    );
+    const excludedPairs = parentRunId
+      ? await this.parentExclusions(parentRunId)
+      : [];
+    request.excludedPairs = excludedPairs;
+
+    let candidates: CandidatePayload[] = [];
+    if (operation !== 'CHECK') {
+      candidates = this.candidates(await this.recommendation.check(request));
+      await this.persistCandidates(runId, request, candidates);
+    }
+    if (operation === 'CHECK') {
+      candidates = this.candidates(await this.recommendation.check(request));
+      await this.persistCandidates(runId, request, candidates);
+      return { resultCount: 0, candidateCount: candidates.length };
+    }
+    const results = this.results(await this.recommendation.optimize(request));
+    await this.persistResults(runId, results);
+    return { resultCount: results.length, candidateCount: candidates.length };
+  }
+
+  private async buildRequest(
+    runId: number,
+    recruitmentId: number,
+    seniorIds: number[],
+    jobIds: number[],
+  ): Promise<MatchingRequest> {
+    const [seniors, jobs, answers, experiences, requirements] =
+      await Promise.all([
+        this.db
+          .select({
+            id: seniorProfile.id,
+            address: seniorProfile.address,
+            programType: seniorProfile.programType,
+            applicationStatus: seniorProfile.applicationStatus,
+            seniorSelection: seniorProfile.seniorSelection,
+          })
+          .from(seniorProfile)
+          .where(inArray(seniorProfile.id, seniorIds)),
+        this.db
+          .select({
+            id: job.id,
+            title: job.title,
+            description: job.description,
+            address: job.address,
+            programType: job.programType,
+            status: job.status,
+            capacity: job.capacity,
+            occupiedCount: job.occupiedCount,
+            workDays: job.workDays,
+            workStartTime: job.workStartTime,
+            workEndTime: job.workEndTime,
+          })
+          .from(job)
+          .where(inArray(job.id, jobIds)),
+        this.db
+          .select({
+            seniorId: seniorProfileAnswer.seniorProfileId,
+            code: profileItem.code,
+            level: seniorProfileAnswer.level,
+          })
+          .from(seniorProfileAnswer)
+          .innerJoin(
+            profileItem,
+            eq(profileItem.id, seniorProfileAnswer.profileItemId),
+          )
+          .where(inArray(seniorProfileAnswer.seniorProfileId, seniorIds)),
+        this.db
+          .select({
+            seniorId: seniorExperience.seniorProfileId,
+            id: seniorExperience.id,
+            title: seniorExperience.title,
+            description: seniorExperience.description,
+            skills: seniorExperience.skills,
+          })
+          .from(seniorExperience)
+          .where(inArray(seniorExperience.seniorProfileId, seniorIds)),
+        this.db
+          .select({
+            jobId: jobRequirementItem.jobId,
+            code: profileItem.code,
+            compareRule: profileItem.compareRule,
+            requirementLevel: jobRequirementItem.requirementLevel,
+            requiredLevel: jobRequirementItem.requiredLevel,
+          })
+          .from(jobRequirementItem)
+          .innerJoin(
+            profileItem,
+            eq(profileItem.id, jobRequirementItem.profileItemId),
+          )
+          .where(inArray(jobRequirementItem.jobId, jobIds)),
+      ]);
+    const answerMap = new Map<number, Record<string, unknown>>();
+    for (const row of answers)
+      answerMap.set(row.seniorId, {
+        ...(answerMap.get(row.seniorId) ?? {}),
+        [row.code]: this.answerValue(row.code, row.level),
+      });
+    const experienceMap = new Map<number, unknown[]>();
+    for (const row of experiences)
+      experienceMap.set(row.seniorId, [
+        ...(experienceMap.get(row.seniorId) ?? []),
+        row,
+      ]);
+    const requirementMap = new Map<number, unknown[]>();
+    for (const row of requirements)
+      requirementMap.set(row.jobId, [
+        ...(requirementMap.get(row.jobId) ?? []),
+        {
+          code: row.code,
+          compareRule: row.compareRule,
+          level: row.requirementLevel,
+          requiredValue: row.requiredLevel,
+        },
+      ]);
+
+    const jobValues = new Map<number, Record<string, unknown>>();
+    for (const row of jobs)
+      jobValues.set(row.id, {
+        ...row,
+        id: row.id,
+        requirements: requirementMap.get(row.id) ?? [],
+      });
+    const seniorValues = new Map<number, Record<string, unknown>>();
+    for (const row of seniors) {
+      const commuteByJobId: Record<string, unknown> = {};
+      for (let index = 0; index < jobs.length; index += 10) {
+        const batch = jobs.slice(index, index + 10);
+        await Promise.all(
+          batch.map(async (target) => {
+            if (
+              !row.address ||
+              !target.address ||
+              !target.workStartTime ||
+              !target.workDays?.length
+            )
+              return;
+            try {
+              const estimate = await this.commute.estimate({
+                originAddress: row.address,
+                destinationAddress: target.address,
+                departureTime: target.workStartTime,
+                workDays: target.workDays,
+              });
+              commuteByJobId[String(target.id)] = {
+                durationMinutes: estimate.durationMinutes,
+                commuteEstimateId: estimate.id,
+              };
+            } catch {
+              // Missing provider configuration, geocoding failure, or a route error
+              // is represented as missing commute data and becomes REVIEW.
+            }
+          }),
+        );
+      }
+      seniorValues.set(row.id, {
+        ...row,
+        answers: answerMap.get(row.id) ?? {},
+        experiences: experienceMap.get(row.id) ?? [],
+        commuteByJobId,
+      });
+    }
+    return {
+      runId,
+      recruitmentId,
+      seniors: seniorIds.map((id) => ({
+        id,
+        values: seniorValues.get(id) ?? {},
+      })),
+      jobs: jobIds.map((id) => ({ id, values: jobValues.get(id) ?? {} })),
+    };
+  }
+
+  private answerValue(code: string, level: number): number | boolean {
+    if (code === 'COMMUTE_MAX_TIME')
+      return (
+        ({ 1: 15, 2: 30, 3: 60 } as Record<number, number>)[level] ?? level
+      );
+    if (code === 'COMMUTE_CONSTRAINT') return level === 1;
+    return level;
+  }
+
+  private async parentExclusions(runId: number) {
+    const rows = await this.db
+      .select({
+        seniorId: matchingCandidate.seniorProfileId,
+        jobId: matchingCandidate.jobId,
+      })
+      .from(matchingRunCandidate)
+      .innerJoin(
+        matchingCandidate,
+        eq(matchingCandidate.id, matchingRunCandidate.matchingCandidateId),
+      )
+      .where(
+        and(
+          eq(matchingRunCandidate.matchingRunId, runId),
+          eq(matchingRunCandidate.isExcluded, true),
+        ),
+      );
+    return rows;
+  }
+
+  private candidates(payload: unknown): CandidatePayload[] {
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !Array.isArray((payload as { candidates?: unknown }).candidates)
+    )
+      throw new ServiceUnavailableException(
+        'Invalid recommendation candidate response',
+      );
+    return (payload as { candidates: CandidatePayload[] }).candidates;
+  }
+
+  private results(payload: unknown): ResultPayload[] {
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !Array.isArray((payload as { results?: unknown }).results)
+    )
+      throw new ServiceUnavailableException(
+        'Invalid recommendation result response',
+      );
+    return (payload as { results: ResultPayload[] }).results;
+  }
+
+  private async persistCandidates(
+    runId: number,
+    request: MatchingRequest,
+    candidates: CandidatePayload[],
+  ) {
+    await this.db.transaction(async (tx) => {
+      for (const candidate of candidates) {
+        const senior = request.seniors.find(
+          (item) => item.id === candidate.seniorId,
+        );
+        const job = request.jobs.find((item) => item.id === candidate.jobId);
+        const score =
+          (
+            candidate.detail.score as
+              { breakdown?: Record<string, number> } | undefined
+          )?.breakdown ?? {};
+        const inputHash = this.hash({
+          senior: senior?.values ?? {},
+          job: job?.values ?? {},
+        });
+        const [cached] = await tx
+          .select({ id: matchingCandidate.id })
+          .from(matchingCandidate)
+          .where(
+            and(
+              eq(matchingCandidate.seniorProfileId, candidate.seniorId),
+              eq(matchingCandidate.jobId, candidate.jobId),
+              eq(matchingCandidate.policyVersion, 'mvp-v1'),
+              eq(matchingCandidate.embeddingModelVersion, 'none-v1'),
+              eq(matchingCandidate.inputHash, inputHash),
+            ),
+          )
+          .limit(1);
+        const commuteEstimateId = (
+          senior?.values.commuteByJobId as
+            Record<string, { commuteEstimateId?: number }> | undefined
+        )?.[String(candidate.jobId)]?.commuteEstimateId;
+        const candidateId =
+          cached?.id ??
+          (
+            await tx
+              .insert(matchingCandidate)
+              .values({
+                seniorProfileId: candidate.seniorId,
+                jobId: candidate.jobId,
+                commuteEstimateId: commuteEstimateId ?? null,
+                feasibility: candidate.feasibility,
+                commuteScore: score.commute ?? null,
+                skillScore: score.skill ?? null,
+                preferenceScore: score.preference ?? null,
+                environmentScore: score.environment ?? null,
+                fitScore: candidate.fitScore,
+                detail: candidate.detail,
+                policyVersion: 'mvp-v1',
+                embeddingModelVersion: 'none-v1',
+                inputHash,
+                evaluatedAt: new Date(),
+              })
+              .$returningId()
+          )[0].id;
+        await tx.insert(matchingRunCandidate).values({
+          matchingRunId: runId,
+          matchingCandidateId: candidateId,
+          isExcluded: candidate.isExcluded,
+          exclusionReason: candidate.isExcluded
+            ? ((candidate.exclusionReason as any) ?? 'OTHER')
+            : null,
+          exclusionNote:
+            candidate.isExcluded && candidate.exclusionReason === 'OTHER'
+              ? (candidate.exclusionNote ?? '이전 실행에서 제외된 조합')
+              : null,
+        });
+      }
+    });
+  }
+
+  private async persistResults(runId: number, results: ResultPayload[]) {
+    const candidateRows = await this.db
+      .select({
+        id: matchingCandidate.id,
+        seniorId: matchingCandidate.seniorProfileId,
+        jobId: matchingCandidate.jobId,
+      })
+      .from(matchingRunCandidate)
+      .innerJoin(
+        matchingCandidate,
+        eq(matchingCandidate.id, matchingRunCandidate.matchingCandidateId),
+      )
+      .where(
+        and(
+          eq(matchingRunCandidate.matchingRunId, runId),
+          inArray(
+            matchingCandidate.seniorProfileId,
+            results.map((item) => item.seniorId),
+          ),
+        ),
+      );
+    const candidateMap = new Map(
+      candidateRows.map((row) => [`${row.seniorId}:${row.jobId}`, row.id]),
+    );
+    await this.db.transaction(async (tx) => {
+      await tx.insert(matchingResult).values(
+        results.map((result) => {
+          const matchingCandidateId =
+            result.jobId === null
+              ? null
+              : candidateMap.get(`${result.seniorId}:${result.jobId}`);
+          if (result.outcome === 'ASSIGNED' && !matchingCandidateId)
+            throw new ServiceUnavailableException(
+              'Assigned result has no candidate in the current run',
+            );
+          return {
+            matchingRunId: runId,
+            matchingCandidateId: matchingCandidateId ?? null,
+            seniorProfileId: result.seniorId,
+            jobId: result.jobId,
+            outcome: result.outcome,
+            score: result.fitScore,
+            detail: result.detail,
+          };
+        }),
+      );
+    });
+  }
+
+  private hash(value: unknown) {
+    return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  }
+}
