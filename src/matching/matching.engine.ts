@@ -9,6 +9,7 @@ import { DRIZZLE, type Database } from '../db/database.tokens.js';
 import {
   job,
   jobAssignment,
+  jobInterest,
   jobRequirementItem,
   matchingCandidate,
   matchingResult,
@@ -17,6 +18,7 @@ import {
   seniorExperience,
   seniorProfile,
   seniorProfileAnswer,
+  seniorRegion,
 } from '../db/schema.js';
 import { CommuteService } from '../commute/commute.service.js';
 import {
@@ -41,6 +43,13 @@ type ResultPayload = {
   outcome: 'ASSIGNED' | 'UNASSIGNED';
   fitScore: number | null;
   detail: Record<string, unknown>;
+};
+
+type InheritedExclusion = {
+  seniorId: number;
+  jobId: number;
+  exclusionReason: string | null;
+  exclusionNote: string | null;
 };
 
 @Injectable()
@@ -84,10 +93,20 @@ export class MatchingEngine {
         availableJobIds.includes(target.id),
       ),
     };
-    const excludedPairs = parentRunId
+    const inheritedExclusions = parentRunId
       ? await this.parentExclusions(parentRunId)
       : [];
+    const excludedPairs = inheritedExclusions.map(({ seniorId, jobId }) => ({
+      seniorId,
+      jobId,
+    }));
     executableRequest.excludedPairs = excludedPairs;
+    const exclusionMetadata = new Map(
+      inheritedExclusions.map((pair) => [
+        `${pair.seniorId}:${pair.jobId}`,
+        pair,
+      ]),
+    );
 
     if (!executableRequest.seniors.length) {
       return {
@@ -128,13 +147,23 @@ export class MatchingEngine {
       candidates = this.candidates(
         await this.recommendation.check(executableRequest),
       );
-      await this.persistCandidates(runId, executableRequest, candidates);
+      await this.persistCandidates(
+        runId,
+        executableRequest,
+        candidates,
+        exclusionMetadata,
+      );
     }
     if (operation === 'CHECK') {
       candidates = this.candidates(
         await this.recommendation.check(executableRequest),
       );
-      await this.persistCandidates(runId, executableRequest, candidates);
+      await this.persistCandidates(
+        runId,
+        executableRequest,
+        candidates,
+        exclusionMetadata,
+      );
       return {
         resultCount: 0,
         candidateCount: candidates.length,
@@ -182,79 +211,103 @@ export class MatchingEngine {
     seniorIds: number[],
     jobIds: number[],
   ): Promise<MatchingRequest> {
-    const [seniors, jobs, answers, experiences, requirements, assignments] =
-      await Promise.all([
-        this.db
-          .select({
-            id: seniorProfile.id,
-            address: seniorProfile.address,
-            programType: seniorProfile.programType,
-            applicationStatus: seniorProfile.applicationStatus,
-            seniorSelection: seniorProfile.seniorSelection,
-          })
-          .from(seniorProfile)
-          .where(inArray(seniorProfile.id, seniorIds)),
-        this.db
-          .select({
-            id: job.id,
-            title: job.title,
-            description: job.description,
-            address: job.address,
-            programType: job.programType,
-            status: job.status,
-            capacity: job.capacity,
-            occupiedCount: job.occupiedCount,
-            workDays: job.workDays,
-            workStartTime: job.workStartTime,
-            workEndTime: job.workEndTime,
-          })
-          .from(job)
-          .where(inArray(job.id, jobIds)),
-        this.db
-          .select({
-            seniorId: seniorProfileAnswer.seniorProfileId,
-            code: profileItem.code,
-            level: seniorProfileAnswer.level,
-          })
-          .from(seniorProfileAnswer)
-          .innerJoin(
-            profileItem,
-            eq(profileItem.id, seniorProfileAnswer.profileItemId),
-          )
-          .where(inArray(seniorProfileAnswer.seniorProfileId, seniorIds)),
-        this.db
-          .select({
-            seniorId: seniorExperience.seniorProfileId,
-            id: seniorExperience.id,
-            title: seniorExperience.title,
-            description: seniorExperience.description,
-            skills: seniorExperience.skills,
-          })
-          .from(seniorExperience)
-          .where(inArray(seniorExperience.seniorProfileId, seniorIds)),
-        this.db
-          .select({
-            jobId: jobRequirementItem.jobId,
-            code: profileItem.code,
-            compareRule: profileItem.compareRule,
-            requirementLevel: jobRequirementItem.requirementLevel,
-            requiredLevel: jobRequirementItem.requiredLevel,
-          })
-          .from(jobRequirementItem)
-          .innerJoin(
-            profileItem,
-            eq(profileItem.id, jobRequirementItem.profileItemId),
-          )
-          .where(inArray(jobRequirementItem.jobId, jobIds)),
-        this.db
-          .select({
-            seniorId: jobAssignment.seniorProfileId,
-            jobId: jobAssignment.jobId,
-            status: jobAssignment.status,
-          })
-          .from(jobAssignment)
-          .where(inArray(jobAssignment.seniorProfileId, seniorIds)),
-      ]);
+    const [
+      seniors,
+      jobs,
+      answers,
+      experiences,
+      requirements,
+      assignments,
+      interests,
+      regions,
+    ] = await Promise.all([
+      this.db
+        .select({
+          id: seniorProfile.id,
+          address: seniorProfile.address,
+          programType: seniorProfile.programType,
+          applicationStatus: seniorProfile.applicationStatus,
+          seniorSelection: seniorProfile.seniorSelection,
+          regionAny: seniorProfile.regionAny,
+        })
+        .from(seniorProfile)
+        .where(inArray(seniorProfile.id, seniorIds)),
+      this.db
+        .select({
+          id: job.id,
+          title: job.title,
+          description: job.description,
+          address: job.address,
+          programType: job.programType,
+          status: job.status,
+          capacity: job.capacity,
+          occupiedCount: job.occupiedCount,
+          regionId: job.regionId,
+          workDays: job.workDays,
+          workStartTime: job.workStartTime,
+          workEndTime: job.workEndTime,
+        })
+        .from(job)
+        .where(inArray(job.id, jobIds)),
+      this.db
+        .select({
+          seniorId: seniorProfileAnswer.seniorProfileId,
+          code: profileItem.code,
+          level: seniorProfileAnswer.level,
+        })
+        .from(seniorProfileAnswer)
+        .innerJoin(
+          profileItem,
+          eq(profileItem.id, seniorProfileAnswer.profileItemId),
+        )
+        .where(inArray(seniorProfileAnswer.seniorProfileId, seniorIds)),
+      this.db
+        .select({
+          seniorId: seniorExperience.seniorProfileId,
+          id: seniorExperience.id,
+          title: seniorExperience.title,
+          description: seniorExperience.description,
+          skills: seniorExperience.skills,
+        })
+        .from(seniorExperience)
+        .where(inArray(seniorExperience.seniorProfileId, seniorIds)),
+      this.db
+        .select({
+          jobId: jobRequirementItem.jobId,
+          code: profileItem.code,
+          compareRule: profileItem.compareRule,
+          requirementLevel: jobRequirementItem.requirementLevel,
+          requiredLevel: jobRequirementItem.requiredLevel,
+        })
+        .from(jobRequirementItem)
+        .innerJoin(
+          profileItem,
+          eq(profileItem.id, jobRequirementItem.profileItemId),
+        )
+        .where(inArray(jobRequirementItem.jobId, jobIds)),
+      this.db
+        .select({
+          seniorId: jobAssignment.seniorProfileId,
+          jobId: jobAssignment.jobId,
+          status: jobAssignment.status,
+        })
+        .from(jobAssignment)
+        .where(inArray(jobAssignment.seniorProfileId, seniorIds)),
+      this.db
+        .select({
+          seniorId: jobInterest.seniorProfileId,
+          jobId: jobInterest.jobId,
+        })
+        .from(jobInterest)
+        .where(inArray(jobInterest.seniorProfileId, seniorIds)),
+      this.db
+        .select({
+          seniorId: seniorRegion.seniorProfileId,
+          regionId: seniorRegion.regionId,
+        })
+        .from(seniorRegion)
+        .where(inArray(seniorRegion.seniorProfileId, seniorIds)),
+    ]);
     const answerMap = new Map<number, Record<string, unknown>>();
     for (const row of answers)
       answerMap.set(row.seniorId, {
@@ -280,6 +333,8 @@ export class MatchingEngine {
       ]);
     const assignmentMap = new Map<number, unknown[]>();
     const activeJobAssignmentCount = new Map<number, number>();
+    const interestMap = new Map<number, number[]>();
+    const regionMap = new Map<number, number[]>();
     for (const row of assignments) {
       assignmentMap.set(row.seniorId, [
         ...(assignmentMap.get(row.seniorId) ?? []),
@@ -295,6 +350,16 @@ export class MatchingEngine {
           (activeJobAssignmentCount.get(row.jobId) ?? 0) + 1,
         );
     }
+    for (const row of interests)
+      interestMap.set(row.seniorId, [
+        ...(interestMap.get(row.seniorId) ?? []),
+        row.jobId,
+      ]);
+    for (const row of regions)
+      regionMap.set(row.seniorId, [
+        ...(regionMap.get(row.seniorId) ?? []),
+        row.regionId,
+      ]);
 
     const jobValues = new Map<number, Record<string, unknown>>();
     for (const row of jobs)
@@ -346,6 +411,9 @@ export class MatchingEngine {
         answers: answerMap.get(row.id) ?? {},
         experiences: experienceMap.get(row.id) ?? [],
         assignments: assignmentMap.get(row.id) ?? [],
+        interestedJobIds: interestMap.get(row.id) ?? [],
+        regionIds: regionMap.get(row.id) ?? [],
+        regionAny: row.regionAny,
         commuteByJobId,
       });
     }
@@ -374,6 +442,8 @@ export class MatchingEngine {
       .select({
         seniorId: matchingCandidate.seniorProfileId,
         jobId: matchingCandidate.jobId,
+        exclusionReason: matchingRunCandidate.exclusionReason,
+        exclusionNote: matchingRunCandidate.exclusionNote,
       })
       .from(matchingRunCandidate)
       .innerJoin(
@@ -386,7 +456,7 @@ export class MatchingEngine {
           eq(matchingRunCandidate.isExcluded, true),
         ),
       );
-    return rows;
+    return rows as InheritedExclusion[];
   }
 
   private candidates(payload: unknown): CandidatePayload[] {
@@ -417,6 +487,7 @@ export class MatchingEngine {
     runId: number,
     request: MatchingRequest,
     candidates: CandidatePayload[],
+    exclusionMetadata: Map<string, InheritedExclusion> = new Map(),
   ) {
     await this.db.transaction(async (tx) => {
       for (const candidate of candidates) {
@@ -454,6 +525,12 @@ export class MatchingEngine {
           senior?.values.commuteByJobId as
             Record<string, { commuteEstimateId?: number }> | undefined
         )?.[String(candidate.jobId)]?.commuteEstimateId;
+        const inherited = exclusionMetadata.get(
+          `${candidate.seniorId}:${candidate.jobId}`,
+        );
+        const exclusionReason = candidate.isExcluded
+          ? (inherited?.exclusionReason ?? candidate.exclusionReason ?? 'OTHER')
+          : null;
         const candidateId =
           cached?.id ??
           (
@@ -481,12 +558,12 @@ export class MatchingEngine {
           matchingRunId: runId,
           matchingCandidateId: candidateId,
           isExcluded: candidate.isExcluded,
-          exclusionReason: candidate.isExcluded
-            ? ((candidate.exclusionReason as any) ?? 'OTHER')
-            : null,
+          exclusionReason: exclusionReason as any,
           exclusionNote:
-            candidate.isExcluded && candidate.exclusionReason === 'OTHER'
-              ? (candidate.exclusionNote ?? '이전 실행에서 제외된 조합')
+            candidate.isExcluded && exclusionReason === 'OTHER'
+              ? (inherited?.exclusionNote ??
+                candidate.exclusionNote ??
+                '이전 실행에서 제외된 조합')
               : null,
         });
       }

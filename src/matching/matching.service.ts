@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm';
 import { AuthError } from '../auth/auth-error.js';
 import type { AuthenticatedRequest } from '../auth/session-auth.guard.js';
 import { DRIZZLE, type Database } from '../db/database.tokens.js';
+import { CAPACITY_HOLDING_ASSIGNMENT_STATUSES } from '../db/enums.js';
 import {
   job,
   jobAssignment,
@@ -56,7 +57,7 @@ export class MatchingService {
   }
 
   async targets(org: number) {
-    const [recruitments, seniors, jobs] = await Promise.all([
+    const [recruitments, seniors, jobs, activeAssignments] = await Promise.all([
       this.db
         .select({
           id: recruitment.id,
@@ -91,7 +92,24 @@ export class MatchingService {
         .from(job)
         .where(eq(job.organizationId, org))
         .orderBy(asc(job.id)),
+      this.db
+        .select({ jobId: jobAssignment.jobId })
+        .from(jobAssignment)
+        .innerJoin(job, eq(job.id, jobAssignment.jobId))
+        .where(
+          and(
+            eq(job.organizationId, org),
+            inArray(jobAssignment.status, CAPACITY_HOLDING_ASSIGNMENT_STATUSES),
+          ),
+        ),
     ]);
+    const activeCountByJob = new Map<number, number>();
+    for (const assignment of activeAssignments) {
+      activeCountByJob.set(
+        assignment.jobId,
+        (activeCountByJob.get(assignment.jobId) ?? 0) + 1,
+      );
+    }
     return {
       recruitments: recruitments.map((r) => ({ ...r, id: out(r.id) })),
       seniors: seniors.map((s) => ({
@@ -104,7 +122,10 @@ export class MatchingService {
       jobs: jobs.map((j) => ({
         ...j,
         id: out(j.id),
-        remainingCapacity: Math.max(0, j.capacity - j.occupiedCount),
+        remainingCapacity: Math.max(
+          0,
+          j.capacity - j.occupiedCount - (activeCountByJob.get(j.id) ?? 0),
+        ),
         selectable: j.status !== 'CLOSED' && j.occupiedCount < j.capacity,
       })),
     };
@@ -116,7 +137,7 @@ export class MatchingService {
     input: ReturnType<typeof createRun>,
   ) {
     const [rec] = await this.db
-      .select({ id: recruitment.id })
+      .select({ id: recruitment.id, programType: recruitment.programType })
       .from(recruitment)
       .where(
         and(
@@ -126,7 +147,11 @@ export class MatchingService {
       );
     if (!rec) throw notFound('모집 단위를 찾을 수 없습니다.');
     const seniors = await this.db
-      .select({ id: seniorProfile.id })
+      .select({
+        id: seniorProfile.id,
+        programType: seniorProfile.programType,
+        applicationStatus: seniorProfile.applicationStatus,
+      })
       .from(seniorProfile)
       .where(
         and(
@@ -135,13 +160,63 @@ export class MatchingService {
         ),
       );
     const jobs = await this.db
-      .select({ id: job.id })
+      .select({
+        id: job.id,
+        programType: job.programType,
+        status: job.status,
+        capacity: job.capacity,
+        occupiedCount: job.occupiedCount,
+      })
       .from(job)
       .where(and(eq(job.organizationId, org), inArray(job.id, input.jobIds)));
     if (seniors.length !== input.seniorIds.length)
       throw notFound('소속 시니어를 찾을 수 없습니다.');
     if (jobs.length !== input.jobIds.length)
       throw notFound('소속 일자리를 찾을 수 없습니다.');
+    const activeAssignments = await this.db
+      .select({ jobId: jobAssignment.jobId })
+      .from(jobAssignment)
+      .where(
+        and(
+          inArray(jobAssignment.jobId, input.jobIds),
+          inArray(jobAssignment.status, CAPACITY_HOLDING_ASSIGNMENT_STATUSES),
+        ),
+      );
+    const activeCountByJob = new Map<number, number>();
+    for (const assignment of activeAssignments)
+      activeCountByJob.set(
+        assignment.jobId,
+        (activeCountByJob.get(assignment.jobId) ?? 0) + 1,
+      );
+    if (
+      seniors.some((senior) => senior.programType !== rec.programType) ||
+      jobs.some((target) => target.programType !== rec.programType)
+    )
+      throw new AuthError(
+        422,
+        'VALIDATION_ERROR',
+        '시니어·일자리는 모집 단위와 동일한 사업유형이어야 합니다.',
+      );
+    if (seniors.some((senior) => senior.applicationStatus !== 'SELECTED'))
+      throw new AuthError(
+        422,
+        'VALIDATION_ERROR',
+        '선발된 시니어만 매칭 대상으로 선택할 수 있습니다.',
+      );
+    const unavailableJob = jobs.find(
+      (target) =>
+        target.status !== 'OPEN' ||
+        target.capacity -
+          target.occupiedCount -
+          (activeCountByJob.get(target.id) ?? 0) <=
+          0,
+    );
+    if (unavailableJob)
+      throw new AuthError(
+        422,
+        'VALIDATION_ERROR',
+        '모집 중이며 잔여 정원이 있는 일자리만 선택할 수 있습니다.',
+      );
     if (input.operation === 'CHECK' && input.parentRunId !== null)
       throw new AuthError(
         422,
