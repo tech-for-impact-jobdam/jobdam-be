@@ -2,9 +2,12 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Inject,
   Param,
   Patch,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -28,6 +31,7 @@ import {
   DashboardDocs,
   ListDocs,
   DetailDocs,
+  ConnectDocs,
   SelectionDocs,
 } from './org-seniors.swagger.js';
 import { ApiJobErrors } from '../org-jobs/org-jobs.swagger.js';
@@ -93,6 +97,14 @@ export class OrgSeniorsController {
       numericId(id, 'seniorId'),
       choice(section, sections, 'section'),
     );
+  }
+  @Post('seniors/connect')
+  @HttpCode(HttpStatus.OK)
+  @ApiIncludeEndpoint()
+  @ApiOperation({ summary: '중개기관 시스템 연결 및 시니어 정보 동기화' })
+  @ConnectDocs()
+  async connect(@Req() req: AuthenticatedRequest) {
+    return this.seniors.connect((await this.seniors.staff(req.user)).org);
   }
   @Patch('seniors/:seniorId/selection')
   @ApiIncludeEndpoint()

@@ -203,6 +203,7 @@ const variants = [
     ...profile,
     section: en(['ADMIN']),
     programType: maybe(en(PROGRAM_TYPES)),
+    seniorSelection: maybe(integer),
     ...selection,
   }),
   obj({
@@ -265,6 +266,7 @@ export const DetailDocs = () =>
                 ...saved,
                 section: 'ADMIN',
                 programType: null,
+                seniorSelection: null,
               },
             },
             EVIDENCE: { value: { documents: [], sources: [] } },
@@ -290,4 +292,37 @@ export const SelectionDocs = () =>
       obj({ seniorId: idSchema, ...selection }),
       saved,
     ),
+  );
+
+export const ConnectDocs = () =>
+  ok(
+    '중개기관 시스템 연결 결과. 소속 시니어의 참여 유형과 선발 점수를 임시 데이터로 배정합니다.',
+    obj({
+      connected: bool,
+      updatedCount: integer,
+      participationTypeCounts: obj({
+        TYPE_1: integer,
+        TYPE_2: integer,
+        TYPE_3: integer,
+      }),
+      programTypeCounts: obj({
+        PUBLIC_SERVICE: integer,
+        COMPETENCY: integer,
+        COMMUNITY: integer,
+      }),
+      scoreSummary: maybe(
+        obj({ min: integer, max: integer, average: { type: 'number' } }),
+      ),
+    }),
+    {
+      connected: true,
+      updatedCount: 4,
+      participationTypeCounts: { TYPE_1: 1, TYPE_2: 1, TYPE_3: 2 },
+      programTypeCounts: {
+        PUBLIC_SERVICE: 1,
+        COMPETENCY: 1,
+        COMMUNITY: 2,
+      },
+      scoreSummary: { min: 85, max: 100, average: 94.5 },
+    },
   );
