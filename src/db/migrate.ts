@@ -20,6 +20,7 @@ import { seedDevOffers } from './seed-dev-offers.js';
 import { seedDevInquiries } from './seed-dev-inquiries.js';
 import { seedDevAccounts } from './seed-dev-accounts.js';
 import { seedOrgSeniors } from './seed-org-seniors.js';
+import { seedDevDemo } from './seed-dev-demo.js';
 
 const MIGRATIONS_TABLE = '__drizzle_migrations';
 const TIME_LIMIT_MS = 120_000;
@@ -82,6 +83,7 @@ async function run(): Promise<number> {
       await seedDevJobInterests(db);
       await seedOrgSeniors(db);
       await seedDevOffers(db);
+      await seedDevDemo(db);
       console.log(`Dev login accounts created: ${created}`);
     }
     return (await countApplied(connection)) - before;
