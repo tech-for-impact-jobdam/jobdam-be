@@ -199,6 +199,14 @@ const itemCodes = [
 /** 시니어마다 응답이 다르게 보이도록 번호로 단계를 정한다. 값은 각 항목의 허용 단계 안이다. */
 function answerLevel(code: (typeof itemCodes)[number], i: number) {
   switch (code) {
+    case 'WORK_DAY_MON':
+    case 'WORK_DAY_TUE':
+    case 'WORK_DAY_WED':
+    case 'WORK_DAY_THU':
+    case 'WORK_DAY_FRI':
+    case 'WORK_SLOT_MORNING':
+    case 'WORK_SLOT_AFTERNOON':
+      return 1; // 시연용 후보가 모든 모집 일정과 호환되도록 구성한다.
     case 'WORK_DAYS_PER_WEEK':
     case 'WORK_HOURS_PER_WEEK':
     case 'COMMUTE_MAX_TIME':
@@ -226,10 +234,6 @@ function answerLevel(code: (typeof itemCodes)[number], i: number) {
       return i % 3 === 2 ? 1 : 0;
     case 'PREF_TASK_CLEANING':
       return i % 4 === 0 ? 1 : 0;
-    case 'WORK_SLOT_MORNING':
-      return i % 2 === 0 ? 1 : 0;
-    case 'WORK_SLOT_AFTERNOON':
-      return i % 2 === 1 || i % 5 === 0 ? 1 : 0;
     default:
       // 요일·예/아니오 항목: 대체로 가능, 일부만 불가
       return (i + code.length) % 4 === 0 ? 0 : 1;

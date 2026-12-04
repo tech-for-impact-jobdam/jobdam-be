@@ -53,6 +53,33 @@ type InheritedExclusion = {
   exclusionNote: string | null;
 };
 
+const scheduleDays = [
+  ['WORK_DAY_MON', 'MON'],
+  ['WORK_DAY_TUE', 'TUE'],
+  ['WORK_DAY_WED', 'WED'],
+  ['WORK_DAY_THU', 'THU'],
+  ['WORK_DAY_FRI', 'FRI'],
+  ['WORK_DAY_SAT', 'SAT'],
+  ['WORK_DAY_SUN', 'SUN'],
+] as const;
+
+function normalizeScheduleAnswers(answers: Record<string, unknown>) {
+  answers.WORK_SCHEDULE_DAYS = scheduleDays
+    .filter(([code]) => answers[code] === true || answers[code] === 1)
+    .map(([, day]) => day);
+
+  const morning =
+    answers.WORK_SLOT_MORNING === true || answers.WORK_SLOT_MORNING === 1;
+  const afternoon =
+    answers.WORK_SLOT_AFTERNOON === true || answers.WORK_SLOT_AFTERNOON === 1;
+  const evening =
+    answers.WORK_SLOT_EVENING === true || answers.WORK_SLOT_EVENING === 1;
+  if (morning || afternoon || evening) {
+    answers.WORK_START_TIME = morning ? '09:00' : afternoon ? '13:00' : '18:00';
+    answers.WORK_END_TIME = evening ? '21:00' : afternoon ? '18:00' : '12:00';
+  }
+}
+
 @Injectable()
 export class MatchingEngine {
   constructor(
@@ -198,21 +225,18 @@ export class MatchingEngine {
     const assignments = senior.values.assignments;
     return (
       Array.isArray(assignments) &&
-      assignments.some(
-        (assignment) => {
-          if (!assignment || typeof assignment !== 'object') return false;
-          const value = assignment as {
-            status?: string;
-            matchingRunId?: number | null;
-          };
-          if (value.status === 'PENDING_APPROVAL')
-            return !(
-              operation === 'RECOMPUTE' &&
-              value.matchingRunId === parentRunId
-            );
-          return value.status === 'PROPOSED' || value.status === 'ACCEPTED';
-        },
-      )
+      assignments.some((assignment) => {
+        if (!assignment || typeof assignment !== 'object') return false;
+        const value = assignment as {
+          status?: string;
+          matchingRunId?: number | null;
+        };
+        if (value.status === 'PENDING_APPROVAL')
+          return !(
+            operation === 'RECOMPUTE' && value.matchingRunId === parentRunId
+          );
+        return value.status === 'PROPOSED' || value.status === 'ACCEPTED';
+      })
     );
   }
 
@@ -350,6 +374,8 @@ export class MatchingEngine {
         ...(answerMap.get(row.seniorId) ?? {}),
         [row.code]: this.answerValue(row.code, row.level),
       });
+    for (const answersForSenior of answerMap.values())
+      normalizeScheduleAnswers(answersForSenior);
     const experienceMap = new Map<number, unknown[]>();
     for (const row of experiences)
       experienceMap.set(row.seniorId, [
@@ -542,7 +568,9 @@ export class MatchingEngine {
     if (code === 'COMMUTE_TRANSIT') return level === 1;
     if (code === 'COMMUTE_CAR') return level === 1;
     if (code === 'WALK_DURATION')
-      return ({ 1: 10, 2: 30, 3: 999 } as Record<number, number>)[level] ?? level;
+      return (
+        ({ 1: 10, 2: 30, 3: 999 } as Record<number, number>)[level] ?? level
+      );
     return level;
   }
 
@@ -579,7 +607,10 @@ export class MatchingEngine {
           ),
         );
       for (const row of rows)
-        inherited.set(`${row.seniorId}:${row.jobId}`, row as InheritedExclusion);
+        inherited.set(
+          `${row.seniorId}:${row.jobId}`,
+          row as InheritedExclusion,
+        );
       const [parent] = await this.db
         .select({ parentRunId: matchingRun.parentRunId })
         .from(matchingRun)
@@ -655,7 +686,10 @@ export class MatchingEngine {
               eq(matchingCandidate.seniorProfileId, candidate.seniorId),
               eq(matchingCandidate.jobId, candidate.jobId),
               eq(matchingCandidate.policyVersion, 'mvp-v1'),
-              eq(matchingCandidate.embeddingModelVersion, embeddingModelVersion),
+              eq(
+                matchingCandidate.embeddingModelVersion,
+                embeddingModelVersion,
+              ),
               eq(matchingCandidate.inputHash, inputHash),
             ),
           )
