@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { devLoginPhone } from '../auth/dev-test-phones.js';
 import { lockOtpScope } from '../auth/otp.service.js';
 import type { Database } from './database.tokens.js';
@@ -15,6 +15,8 @@ import {
   seniorProfileAnswer,
   seniorRegion,
 } from './schema.js';
+
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 // 시연용 데이터: dev 기관 0번에 유형 미입력 시니어 30명과 3유형 일자리 5개.
 // 전화번호는 00093 대역을 쓰고, 첫 번호가 있으면 이미 적용된 것으로 보고 건너뛴다.
@@ -161,31 +163,56 @@ const itemCodes = [
   'WORK_DAY_FRI',
   'WORK_SLOT_MORNING',
   'WORK_SLOT_AFTERNOON',
+  'WORK_DAYS_PER_WEEK',
+  'WORK_HOURS_PER_WEEK',
+  'COMMUTE_MAX_TIME',
+  'COMMUTE_WALK',
+  'COMMUTE_CONSTRAINT',
   'WALK_DURATION',
   'WALK_STAIRS',
+  'WALK_SLOPE',
   'POSTURE_STANDING',
+  'POSTURE_STANDING_DURATION',
+  'POSTURE_SITTING',
+  'POSTURE_SITTING_DURATION',
+  'POSTURE_BENDING',
+  'POSTURE_BENDING_DURATION',
   'CARRY_WEIGHT',
+  'CARRY_REPEAT',
   'HAND_GENERAL',
   'HAND_FINE',
+  'HAND_REPEAT',
   'VISION_CHECK',
   'COMM_SERVICE_EXPERIENCE',
+  'COLLAB_EXPERIENCE',
+  'RECORD_UNDERSTAND',
+  'OFFICE_SKILL_LEVEL',
   'TOOL_SMARTPHONE',
+  'ENV_HARD_OUTDOOR',
   'PREF_TASK_CARE',
   'PREF_TASK_GUIDE',
   'PREF_TASK_MEAL',
   'PREF_TASK_CLEANING',
+  'AVOID_LONG_TRAVEL',
 ] as const;
 
 /** 시니어마다 응답이 다르게 보이도록 번호로 단계를 정한다. 값은 각 항목의 허용 단계 안이다. */
 function answerLevel(code: (typeof itemCodes)[number], i: number) {
   switch (code) {
+    case 'WORK_DAYS_PER_WEEK':
+    case 'WORK_HOURS_PER_WEEK':
+    case 'COMMUTE_MAX_TIME':
     case 'WALK_DURATION':
-      return 1 + (i % 3); // 1~3
+    case 'POSTURE_STANDING_DURATION':
+    case 'POSTURE_SITTING_DURATION':
+    case 'POSTURE_BENDING_DURATION':
     case 'CARRY_WEIGHT':
-      return i % 4; // 0~3
+      return 1 + (i % 3); // SINGLE_CHOICE: 1~3
     case 'HAND_GENERAL':
     case 'HAND_FINE':
+    case 'HAND_REPEAT':
     case 'VISION_CHECK':
+    case 'OFFICE_SKILL_LEVEL':
       return (i + code.length) % 3; // SCALE_3: 0~2
     case 'PREF_TASK_CARE':
       return i % 3 === 0 ? 1 : 0;
@@ -213,7 +240,10 @@ export function seedDevDemo(db: Database) {
         .select({ id: seniorProfile.id })
         .from(seniorProfile)
         .where(eq(seniorProfile.phone, demoPhone(0)));
-      if (applied) return;
+      if (applied) {
+        await backfillExistingProfiles(tx);
+        return;
+      }
 
       const [staff] = await tx
         .select({ org: orgStaff.organizationId })
@@ -277,7 +307,8 @@ export function seedDevDemo(db: Database) {
             address: `대전광역시 ${gu}`,
             educationLevel: educations[i % educations.length],
             householdType: households[i % households.length],
-            applicationStatus: 'RECEIVED',
+            // 시연용 프로필은 필수 정보가 모두 채워져 있으므로 바로 매칭 대상이 된다.
+            applicationStatus: 'SELECTED',
             // 시연 조건: 참여유형·사업유형은 입력하지 않는다.
             participationType: null,
             programType: null,
@@ -312,4 +343,36 @@ export function seedDevDemo(db: Database) {
     },
     { isolationLevel: 'read committed' },
   );
+}
+
+async function backfillExistingProfiles(tx: Tx) {
+  const phones = Array.from({ length: 30 }, (_, index) => demoPhone(index));
+  const profiles = await tx
+    .select({ id: seniorProfile.id, phone: seniorProfile.phone })
+    .from(seniorProfile)
+    .where(inArray(seniorProfile.phone, phones));
+  const items = await tx
+    .select({ id: profileItem.id, code: profileItem.code })
+    .from(profileItem)
+    .where(inArray(profileItem.code, [...itemCodes]));
+  const itemId = new Map(items.map((item) => [item.code, item.id]));
+
+  for (const profile of profiles) {
+    const index = Number(profile.phone.slice(-2));
+    await tx
+      .update(seniorProfile)
+      .set({ applicationStatus: 'SELECTED' })
+      .where(eq(seniorProfile.id, profile.id));
+    await tx
+      .insert(seniorProfileAnswer)
+      .values(
+        itemCodes.map((code) => ({
+          seniorProfileId: profile.id,
+          profileItemId: itemId.get(code)!,
+          level: answerLevel(code, index),
+          source: 'ORG' as const,
+        })),
+      )
+      .onDuplicateKeyUpdate({ set: { id: sql`${seniorProfileAnswer.id}` } });
+  }
 }
