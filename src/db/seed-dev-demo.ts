@@ -208,6 +208,10 @@ function answerLevel(code: (typeof itemCodes)[number], i: number) {
     case 'POSTURE_BENDING_DURATION':
     case 'CARRY_WEIGHT':
       return 1 + (i % 3); // SINGLE_CHOICE: 1~3
+    case 'COMMUTE_WALK':
+      return 1; // 모든 시연 인원에게 최소 하나의 통근 수단을 제공한다.
+    case 'COMMUTE_CONSTRAINT':
+      return 0; // 시연 데이터에서는 통근 제한 없음
     case 'HAND_GENERAL':
     case 'HAND_FINE':
     case 'HAND_REPEAT':
