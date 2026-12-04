@@ -206,7 +206,7 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
       ])
         await get(pool).query(query).expect(422);
     });
-    it('상세 탭·미완성 유형·선발 부분 변경과 타 클럽 404를 검증한다', async () => {
+    it('상세 탭·미완성 유형 표시·선발 부분 변경과 타 클럽 404를 검증한다', async () => {
       const list = await get(pool).query({ q: '한봄결' });
       const target = list.body.items[0].seniorId as string;
       const url = pool + '/' + target;
@@ -266,10 +266,10 @@ describe.skipIf(process.env.ORG_SENIORS_MYSQL_TEST !== '1')(
         expect(
           (await get(pool + '/' + incomplete.seniorId).query({ section })).body
             .participationType,
-        ).toBeNull();
+        ).toBe('TYPE_3');
       expect(
         (await get(pool).query({ participationType: 'TYPE_3' })).body.items,
-      ).toHaveLength(1);
+      ).toHaveLength(2);
       await db
         .update(seniorProfile)
         .set({ participationType: null })

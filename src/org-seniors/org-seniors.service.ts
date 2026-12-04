@@ -36,9 +36,9 @@ const complete = sql`not exists (
 const profileState = sql<
   'COMPLETE' | 'INCOMPLETE'
 >`case when ${complete} then 'COMPLETE' else 'INCOMPLETE' end`;
-const visibleType = sql<
-  (typeof senior.$inferSelect)['participationType']
->`case when ${complete} then ${senior.participationType} end`;
+// 기관에서 연결한 참여 유형은 프로필 작성 완성도와 별개의 행정 데이터다.
+// 미완성 프로필도 기관 목록·상세에서 연결 결과를 확인할 수 있어야 한다.
+const visibleType = senior.participationType;
 const admin = {
   applicationStatus: senior.applicationStatus,
   eligibilityStatus: senior.eligibilityStatus,
@@ -303,8 +303,7 @@ const PARTICIPATION_TO_PROGRAM = {
   TYPE_3: 'COMMUNITY',
 } as const;
 const SCORE_POOL = [
-  100, 100, 100, 98, 98, 98, 95, 95, 95, 95, 92, 92, 90, 90, 88, 85, 80,
-  75, 70,
+  100, 100, 100, 98, 98, 98, 95, 95, 95, 95, 92, 92, 90, 90, 88, 85, 80, 75, 70,
 ] as const;
 
 type AssignedParticipationType = (typeof PARTICIPATION_TYPE_POOL)[number];
@@ -320,7 +319,9 @@ function shuffled<T>(values: readonly T[]): T[] {
   return result;
 }
 
-function shuffledParticipationTypes(count: number): AssignedParticipationType[] {
+function shuffledParticipationTypes(
+  count: number,
+): AssignedParticipationType[] {
   return shuffled(
     Array.from(
       { length: count },
@@ -334,7 +335,10 @@ function randomSelectionScore() {
   return SCORE_POOL[Math.floor(Math.random() * SCORE_POOL.length)];
 }
 
-function emptyParticipationTypeCounts(): Record<AssignedParticipationType, number> {
+function emptyParticipationTypeCounts(): Record<
+  AssignedParticipationType,
+  number
+> {
   return { TYPE_1: 0, TYPE_2: 0, TYPE_3: 0 };
 }
 
